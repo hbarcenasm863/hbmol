@@ -19,7 +19,7 @@ Es la evolución de dos herramientas separadas que hoy usan libros distintos
 
 - [x] Documento de diseño y modelo de datos (`docs/DISEÑO.md`)
 - [x] Backend unificado en Apps Script: router, libro por año, estudiantes, asistencia y notas (`backend/Code.gs`, sin probar aún en Apps Script)
-- [ ] Frontend PWA unificado
+- [x] Frontend PWA unificado (`web/`: asistencia, notas y estudiantes; sin probar contra Apps Script aún)
 - [ ] Migración de datos desde los libros actuales
 - [ ] Pruebas en Android real
 
@@ -27,6 +27,6 @@ Es la evolución de dos herramientas separadas que hoy usan libros distintos
 
 ```
 backend/   Apps Script (Code.gs, modelo, libro del año)
-web/       PWA (index.html, manifest.json, sw.js, íconos)
+web/       PWA (index.html, manifest.json, sw.js, íconos). Configurar API_URL antes de usar.
 docs/      Diseño y decisiones
 ```

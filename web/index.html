@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>HBMol</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1a2e5a">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root { --navy:#1a2e5a; --navy2:#243870; --cyan:#7dd3fc; --bg:#f4f6fb; --surf:#fff;
+        --bord:#e2e8f2; --txt:#1e293b; --mut:#64748b; --ok:#16a34a; --warn:#c2410c; --err:#b91c1c; }
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+             background: var(--bg); color: var(--txt); -webkit-tap-highlight-color: transparent; }
+button, select, input { font: inherit; }
+header { position: sticky; top: 0; z-index: 10; background: var(--navy); color: #fff;
+         height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 12px 0;
+         display: flex; align-items: center; gap: 8px; box-shadow: 0 2px 8px rgba(26,46,90,.2); }
+header h1 { font-size: 1.05rem; margin: 0; flex: 1; }
+header .ibtn { background: none; border: 0; color: #fff; font-size: 1.15rem; min-width: 44px; min-height: 44px; border-radius: 10px; }
+header .ibtn.instalar { display: none; color: var(--cyan); font-weight: 700; }
+header .ibtn.instalar.show { display: inline-flex; align-items: center; justify-content: center; }
+main { padding: 12px; padding-bottom: calc(24px + env(safe-area-inset-bottom)); max-width: 760px; margin: 0 auto; }
+.card { background: var(--surf); border: 1px solid var(--bord); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+input, select { border: 1px solid var(--bord); border-radius: 10px; padding: 10px 12px; min-height: 44px; background: #fff; }
+input[type=text], input[type=password], input[type=date], input[type=number] { flex: 1; min-width: 0; }
+.btn { background: var(--navy); color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; min-height: 44px; cursor: pointer; }
+.btn.sec { background: #fff; color: var(--navy); border: 1px solid var(--bord); }
+.btn:disabled { opacity: .5; }
+.tabs { display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto; }
+.tab { flex: 1; min-width: 110px; }
+.tab.on { background: var(--navy2); }
+.est { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--bord); }
+.est:last-child { border-bottom: 0; }
+.est .nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.est.inactivo .nom { color: var(--mut); text-decoration: line-through; }
+.marcas { display: flex; gap: 4px; }
+.marcas button { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--bord); background: #fff; font-weight: 700; cursor: pointer; }
+.marcas button.on[data-e=P] { background: var(--ok); color: #fff; border-color: var(--ok); }
+.marcas button.on[data-e=A] { background: var(--err); color: #fff; border-color: var(--err); }
+.marcas button.on[data-e=E] { background: var(--warn); color: #fff; border-color: var(--warn); }
+.marcas button.on[data-e=J] { background: #6d28d9; color: #fff; border-color: #6d28d9; }
+.nota { width: 84px; text-align: center; }
+.msg { font-size: .9rem; color: var(--mut); min-height: 1.2em; margin-top: 6px; }
+.msg.err { color: var(--err); }
+.hidden { display: none !important; }
+.muted { color: var(--mut); font-size: .9rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="titulo">HBMol</h1>
+  <button class="ibtn instalar" id="btnInstalar" onclick="instalarApp()" aria-label="Instalar HBMol" title="Instalar HBMol">⬇</button>
+  <button class="ibtn hidden" id="btnSalir" onclick="cerrarSesion()" aria-label="Cerrar sesión" title="Cerrar sesión">🔒</button>
+</header>
+
+<main>
+  <!-- LOGIN -->
+  <section id="vLogin" class="card hidden">
+    <h2 style="margin-top:0">Entrar</h2>
+    <div class="row">
+      <input type="password" id="pwd" placeholder="Contraseña del docente" autocomplete="current-password">
+      <button class="btn" onclick="entrar()">Entrar</button>
+    </div>
+    <div class="msg" id="msgLogin"></div>
+  </section>
+
+  <!-- APLICACIÓN -->
+  <section id="vApp" class="hidden">
+    <div class="card row">
+      <label for="curso" class="muted">Curso</label>
+      <select id="curso" onchange="cambiarCurso()"></select>
+      <span class="muted" id="estadoRed"></span>
+    </div>
+
+    <nav class="tabs">
+      <button class="btn sec tab on" data-tab="asistencia" onclick="verTab('asistencia')">Asistencia</button>
+      <button class="btn sec tab" data-tab="notas" onclick="verTab('notas')">Notas</button>
+      <button class="btn sec tab" data-tab="estudiantes" onclick="verTab('estudiantes')">Estudiantes</button>
+    </nav>
+
+    <!-- ASISTENCIA -->
+    <section id="tabAsistencia" class="card">
+      <div class="row" style="margin-bottom:8px">
+        <input type="date" id="fecha" onchange="cargarAsistencia()">
+        <span class="muted">P presente · A ausente · E excusa · J justificada</span>
+      </div>
+      <div id="listaAsistencia"></div>
+      <div class="msg" id="msgAsistencia"></div>
+    </section>
+
+    <!-- NOTAS -->
+    <section id="tabNotas" class="card hidden">
+      <div class="row" style="margin-bottom:8px">
+        <select id="periodo" onchange="cargarNotas()">
+          <option value="1">Periodo 1</option>
+          <option value="2">Periodo 2</option>
+          <option value="3">Periodo 3</option>
+        </select>
+        <input type="text" id="actividad" placeholder="Nombre de la actividad (ej. Taller 1)">
+      </div>
+      <div id="listaNotas"></div>
+      <div class="msg" id="msgNotas"></div>
+    </section>
+
+    <!-- ESTUDIANTES -->
+    <section id="tabEstudiantes" class="card hidden">
+      <div class="row" style="margin-bottom:8px">
+        <input type="text" id="nuevoNombre" placeholder="Nombre completo">
+        <input type="text" id="nuevoCodigo" placeholder="Código" style="max-width:110px">
+        <button class="btn" onclick="agregarEstudiante()">Agregar</button>
+      </div>
+      <div id="listaEstudiantes"></div>
+      <div class="msg" id="msgEst"></div>
+    </section>
+  </section>
+</main>
+
+<script>
+/* ═══ CONFIGURACIÓN ═══
+   URL de la Web App de Apps Script (Implementar → Aplicación web). Hay que
+   reemplazarla por la URL real de la nueva versión publicada. */
+const API_URL = 'REEMPLAZAR_CON_URL_DE_APPS_SCRIPT';
+const CURSOS = ['1004','1005','1006','1101','1102','1103','1104'];  // luego vendrá de Config
+const ESTADOS = ['P','A','E','J'];
+
+let PWD = sessionStorage.getItem('hbmol_pwd') || '';
+let estudiantes = [];
+let marcasFecha = {};   // estudianteId → estado (fecha actual)
+let pestana = 'asistencia';
+
+/* ═══ RED ═══ */
+async function api(params) {
+  // GET para lecturas
+  const url = API_URL + '?' + new URLSearchParams(Object.assign({}, params, { pwd: PWD }));
+  const r = await fetch(url, { redirect: 'follow' });
+  return r.json();
+}
+async function post(body) {
+  // POST como text/plain: evita la pre-verificación CORS de Apps Script
+  const r = await fetch(API_URL, {
+    method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign({}, body, { pwd: PWD }))
+  });
+  return r.json();
+}
+function marcarRed(en) {
+  document.getElementById('estadoRed').textContent = en ? '' : '📴 Sin conexión';
+}
+window.addEventListener('online', () => marcarRed(true));
+window.addEventListener('offline', () => marcarRed(false));
+
+/* ═══ SESIÓN ═══ */
+async function entrar() {
+  PWD = document.getElementById('pwd').value;
+  const msg = document.getElementById('msgLogin');
+  msg.textContent = 'Verificando…';
+  try {
+    const r = await api({ action: 'getStudents', curso: CURSOS[0] });
+    if (r.error === 'auth') { msg.textContent = 'Contraseña incorrecta'; msg.className = 'msg err'; PWD = ''; return; }
+    sessionStorage.setItem('hbmol_pwd', PWD);
+    iniciarApp();
+  } catch (e) {
+    msg.textContent = 'No hay conexión con el servidor'; msg.className = 'msg err'; PWD = '';
+  }
+}
+function cerrarSesion() {
+  sessionStorage.removeItem('hbmol_pwd'); PWD = '';
+  mostrar('vLogin'); document.getElementById('btnSalir').classList.add('hidden');
+}
+function mostrar(id) {
+  ['vLogin','vApp'].forEach(x => document.getElementById(x).classList.toggle('hidden', x !== id));
+}
+function iniciarApp() {
+  mostrar('vApp');
+  document.getElementById('btnSalir').classList.remove('hidden');
+  const sel = document.getElementById('curso');
+  sel.innerHTML = CURSOS.map(c => `<option value="${c}">${c}</option>`).join('');
+  document.getElementById('fecha').value = hoy();
+  marcarRed(navigator.onLine);
+  cambiarCurso();
+}
+
+/* ═══ UTILIDADES ═══ */
+function hoy() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+}
+function curso() { return document.getElementById('curso').value; }
+function setMsg(id, texto, esError) {
+  const m = document.getElementById(id);
+  m.textContent = texto; m.className = 'msg' + (esError ? ' err' : '');
+}
+function escapar(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ═══ CARGA POR CURSO ═══ */
+async function cambiarCurso() {
+  await cargarEstudiantes();
+  if (pestana === 'asistencia') cargarAsistencia();
+  if (pestana === 'notas') cargarNotas();
+}
+async function cargarEstudiantes() {
+  try {
+    const r = await api({ action: 'getStudents', curso: curso() });
+    estudiantes = Array.isArray(r) ? r : [];
+  } catch (e) { estudiantes = []; }
+  renderEstudiantes();
+}
+
+/* ═══ PESTAÑAS ═══ */
+function verTab(nombre) {
+  pestana = nombre;
+  ['asistencia','notas','estudiantes'].forEach(n => {
+    document.getElementById('tab' + n[0].toUpperCase() + n.slice(1)).classList.toggle('hidden', n !== nombre);
+  });
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === nombre));
+  if (nombre === 'asistencia') cargarAsistencia();
+  if (nombre === 'notas') cargarNotas();
+}
+
+/* ═══ ASISTENCIA ═══ */
+async function cargarAsistencia() {
+  const fecha = document.getElementById('fecha').value || hoy();
+  try {
+    const r = await api({ action: 'getAttendance', curso: curso(), fecha });
+    marcasFecha = {};
+    (Array.isArray(r) ? r : []).forEach(x => marcasFecha[x.estudianteId] = x.estado);
+    setMsg('msgAsistencia', '');
+  } catch (e) { marcasFecha = {}; setMsg('msgAsistencia', 'No se pudo cargar la asistencia', true); }
+  renderAsistencia();
+}
+function renderAsistencia() {
+  const cont = document.getElementById('listaAsistencia');
+  const activos = estudiantes.filter(e => e.activo);
+  if (!activos.length) { cont.innerHTML = '<p class="muted">Este curso no tiene estudiantes activos.</p>'; return; }
+  cont.innerHTML = activos.map(e => `
+    <div class="est" data-id="${escapar(e.id)}">
+      <span class="nom">${escapar(e.nombre)}</span>
+      <div class="marcas">
+        ${ESTADOS.map(s => `<button data-e="${s}" class="${marcasFecha[e.id] === s ? 'on' : ''}"
+            onclick="marcar('${escapar(e.id)}','${s}')">${s}</button>`).join('')}
+      </div>
+    </div>`).join('');
+}
+async function marcar(estudianteId, estado) {
+  const fecha = document.getElementById('fecha').value || hoy();
+  const anterior = marcasFecha[estudianteId];
+  marcasFecha[estudianteId] = estado; renderAsistencia();   // respuesta inmediata
+  try {
+    const r = await post({ action: 'markAttendance', curso: curso(), fecha, estudianteId, estado });
+    if (r.error) throw new Error(r.error);
+    setMsg('msgAsistencia', 'Guardado');
+  } catch (e) {
+    if (anterior) marcasFecha[estudianteId] = anterior; else delete marcasFecha[estudianteId];
+    renderAsistencia();
+    setMsg('msgAsistencia', 'No se guardó. Revisa la conexión y vuelve a intentar.', true);
+  }
+}
+
+/* ═══ NOTAS ═══ */
+async function cargarNotas() { renderNotas(); }
+function renderNotas() {
+  const cont = document.getElementById('listaNotas');
+  const activos = estudiantes.filter(e => e.activo);
+  if (!activos.length) { cont.innerHTML = '<p class="muted">Este curso no tiene estudiantes activos.</p>'; return; }
+  cont.innerHTML = activos.map(e => `
+    <div class="est">
+      <span class="nom">${escapar(e.nombre)}</span>
+      <input type="number" class="nota" min="0" max="5" step="0.1"
+             data-id="${escapar(e.id)}" onchange="guardarNota(this)" aria-label="Nota de ${escapar(e.nombre)}">
+    </div>`).join('');
+}
+async function guardarNota(input) {
+  const actividad = document.getElementById('actividad').value.trim();
+  const periodo = document.getElementById('periodo').value;
+  if (!actividad) { setMsg('msgNotas', 'Escribe el nombre de la actividad antes de digitar notas', true); input.value = ''; return; }
+  if (input.value === '') return;
+  try {
+    const r = await post({ action: 'saveGrade', curso: curso(), periodo, estudianteId: input.dataset.id, actividad, valor: input.value });
+    if (r.error) throw new Error(r.error);
+    input.style.borderColor = 'var(--ok)';
+    setMsg('msgNotas', 'Guardado');
+  } catch (e) {
+    input.style.borderColor = 'var(--err)';
+    setMsg('msgNotas', 'No se guardó. Revisa la conexión y vuelve a intentar.', true);
+  }
+}
+
+/* ═══ ESTUDIANTES ═══ */
+function renderEstudiantes() {
+  const cont = document.getElementById('listaEstudiantes');
+  if (!estudiantes.length) { cont.innerHTML = '<p class="muted">Aún no hay estudiantes en este curso.</p>'; return; }
+  cont.innerHTML = estudiantes.map(e => `
+    <div class="est ${e.activo ? '' : 'inactivo'}">
+      <span class="nom">${escapar(e.nombre)} <span class="muted">${escapar(e.codigo || '')}</span></span>
+      <button class="btn sec" onclick="cambiarActivo('${escapar(e.id)}', ${!e.activo})">${e.activo ? 'Inactivar' : 'Reactivar'}</button>
+    </div>`).join('');
+}
+async function agregarEstudiante() {
+  const nombre = document.getElementById('nuevoNombre').value.trim();
+  const codigo = document.getElementById('nuevoCodigo').value.trim();
+  if (!nombre) { setMsg('msgEst', 'Escribe el nombre', true); return; }
+  try {
+    const r = await post({ action: 'addStudent', curso: curso(), nombre, codigo });
+    if (r.error) throw new Error(r.error);
+    document.getElementById('nuevoNombre').value = ''; document.getElementById('nuevoCodigo').value = '';
+    setMsg('msgEst', 'Estudiante agregado');
+    await cargarEstudiantes();
+  } catch (e) { setMsg('msgEst', 'No se pudo agregar', true); }
+}
+async function cambiarActivo(id, activo) {
+  try {
+    const r = await post({ action: 'setStudentActive', id, activo });
+    if (r.error) throw new Error(r.error);
+    await cargarEstudiantes();
+  } catch (e) { setMsg('msgEst', 'No se pudo actualizar', true); }
+}
+
+/* ═══ INSTALACIÓN (Android) ═══ */
+let instalarEvt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); instalarEvt = e;
+  document.getElementById('btnInstalar').classList.add('show');
+});
+window.addEventListener('appinstalled', () => {
+  instalarEvt = null; document.getElementById('btnInstalar').classList.remove('show');
+});
+function instalarApp() {
+  if (!instalarEvt) return;
+  instalarEvt.prompt();
+  instalarEvt.userChoice.then(() => { instalarEvt = null; document.getElementById('btnInstalar').classList.remove('show'); });
+}
+
+/* ═══ ARRANQUE ═══ */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+}
+if (PWD) { iniciarApp(); } else { mostrar('vLogin'); }
+document.getElementById('pwd').addEventListener('keydown', e => { if (e.key === 'Enter') entrar(); });
+</script>
+</body>
+</html>
