@@ -2,7 +2,7 @@
   "id": "/hbmol/",
   "name": "HBMol",
   "short_name": "HBMol",
-  "description": "Gestión escolar: asistencia y notas — Colegio Rufino José Cuervo IED",
+  "description": "Gestión escolar: asistencia y notas para docentes de química",
   "lang": "es-CO",
   "categories": ["education"],
   "start_url": "./",

@@ -1,6 +1,6 @@
 # HBMol
 
-Gestión escolar unificada para el docente de química del Colegio Rufino José Cuervo IED (Bogotá):
+Gestión escolar unificada para docentes de química:
 **asistencia y notas en una sola aplicación, con una sola lista de estudiantes**.
 
 Es la evolución de dos herramientas separadas que hoy usan libros distintos
@@ -11,7 +11,7 @@ Es la evolución de dos herramientas separadas que hoy usan libros distintos
 - **Un estudiante, un registro.** Asistencia y notas leen la misma lista de estudiantes.
 - **Un libro por año escolar.** El año empieza en enero. El libro del año nuevo se crea
   automáticamente a partir de una plantilla vacía; los años anteriores no se modifican.
-- **Sin datos reales fuera del entorno del colegio.** Los datos de menores no se pegan en
+- **Sin datos reales fuera de la aplicación.** Los datos de menores no se pegan en
   herramientas de IA abiertas (ver `PLAN_2027` en `gestionqm`, §13).
 - **Instalable en Android** como PWA, con funcionamiento en modo sin conexión (cola de cambios).
 
