@@ -283,6 +283,106 @@ function getAttendanceCurso(curso) {
     .map(function (f) { return { fecha: fechaTexto_(f[1]), estudianteId: f[2], estado: f[3] }; });
 }
 
+// ═══ PESOS DE EVALUACIÓN ═══════════════════════════════════
+// Por curso y periodo: actividades, autoevaluación, coevaluación y final suman
+// 100 junto con las actividades especiales. Las notas de estos componentes se
+// guardan en la hoja Notas con nombres reservados (prefijo §) para no chocar con
+// nombres que escribe el docente.
+const PESO_DEFAULT = { actividades: 60, autoeval: 5, coeval: 5, final: 30 };
+const CLAVE_AUTOEVAL = '§autoeval', CLAVE_COEVAL = '§coeval', CLAVE_FINAL = '§final';
+const PREFIJO_ESPECIAL = '§esp:';
+
+function getSpecials(curso, periodo) {
+  return filas_('Especiales')
+    .filter(function (f) { return f[0] === curso && String(f[1]) === String(periodo); })
+    .map(function (f) { return { nombre: String(f[2]), peso: Number(f[3]) }; });
+}
+
+function getWeights(curso, periodo) {
+  const f = filas_('Pesos').find(function (x) { return x[0] === curso && String(x[1]) === String(periodo); });
+  const base = f
+    ? { actividades: Number(f[2]), autoeval: Number(f[3]), coeval: Number(f[4]), final: Number(f[5]) }
+    : Object.assign({}, PESO_DEFAULT);
+  return Object.assign(base, { especiales: getSpecials(curso, periodo) });
+}
+
+function sumaPesos_(w) {
+  const esp = w.especiales.reduce(function (s, e) { return s + e.peso; }, 0);
+  return Math.round((w.actividades + w.autoeval + w.coeval + w.final + esp) * 10) / 10;
+}
+
+function guardarPesosBase_(curso, periodo, base) {
+  const sh = libro_().getSheetByName('Pesos');
+  const datos = sh.getDataRange().getValues();
+  for (let i = 1; i < datos.length; i++) {
+    if (datos[i][0] === curso && String(datos[i][1]) === String(periodo)) {
+      sh.getRange(i + 1, 3, 1, 4).setValues([[base.actividades, base.autoeval, base.coeval, base.final]]);
+      return;
+    }
+  }
+  sh.appendRow([curso, periodo, base.actividades, base.autoeval, base.coeval, base.final]);
+}
+
+// Guarda los pesos base. Con las especiales existentes, el total debe quedar en 100.
+function saveWeights(curso, periodo, w) {
+  const base = {
+    actividades: Number(w.actividades), autoeval: Number(w.autoeval),
+    coeval: Number(w.coeval), final: Number(w.final)
+  };
+  const valores = [base.actividades, base.autoeval, base.coeval, base.final];
+  if (valores.some(function (v) { return isNaN(v) || v < 0 || v > 100; })) return { error: 'peso_invalido' };
+  const total = sumaPesos_(Object.assign({ especiales: getSpecials(curso, periodo) }, base));
+  if (Math.abs(total - 100) > 0.05) return { error: 'suma_no_100', total: total };
+  guardarPesosBase_(curso, periodo, base);
+  registrar_('pesos', curso, 'periodo ' + periodo);
+  return { ok: true };
+}
+
+// Agrega una actividad especial. Su peso sale primero de actividades y luego del final.
+function addSpecial(curso, periodo, nombre, peso) {
+  const n = String(nombre || '').replace(/\s+/g, ' ').trim();
+  const p = Number(peso);
+  if (!n) return { error: 'nombre_vacio' };
+  if (isNaN(p) || p <= 0 || p > 100) return { error: 'peso_invalido' };
+  const w = getWeights(curso, periodo);
+  if (w.especiales.some(function (e) { return e.nombre.toLowerCase() === n.toLowerCase(); })) return { error: 'nombre_repetido' };
+  let resto = p;
+  const desdeAct = Math.min(resto, w.actividades); w.actividades = Math.round((w.actividades - desdeAct) * 10) / 10; resto -= desdeAct;
+  const desdeFin = Math.min(resto, w.final);       w.final = Math.round((w.final - desdeFin) * 10) / 10;     resto -= desdeFin;
+  if (resto > 0.05) return { error: 'peso_excede_total' };
+  libro_().getSheetByName('Especiales').appendRow([curso, periodo, n, p]);
+  guardarPesosBase_(curso, periodo, { actividades: w.actividades, autoeval: w.autoeval, coeval: w.coeval, final: w.final });
+  registrar_('especial_agregada', curso, n + ' (' + p + '%)');
+  return { ok: true };
+}
+
+// Quita una especial, borra sus notas y devuelve su peso a actividades.
+function removeSpecial(curso, periodo, nombre) {
+  const sh = libro_().getSheetByName('Especiales');
+  const datos = sh.getDataRange().getValues();
+  let peso = null;
+  for (let i = datos.length - 1; i >= 1; i--) {
+    if (datos[i][0] === curso && String(datos[i][1]) === String(periodo) && datos[i][2] === nombre) {
+      peso = Number(datos[i][3]);
+      sh.deleteRow(i + 1);
+      break;
+    }
+  }
+  if (peso === null) return { error: 'no_encontrado' };
+  const nh = libro_().getSheetByName('Notas');
+  const notas = nh.getDataRange().getValues();
+  for (let i = notas.length - 1; i >= 1; i--) {
+    if (notas[i][0] === curso && String(notas[i][1]) === String(periodo) && notas[i][3] === PREFIJO_ESPECIAL + nombre) {
+      nh.deleteRow(i + 1);
+    }
+  }
+  const w = getWeights(curso, periodo);
+  w.actividades = Math.round((w.actividades + peso) * 10) / 10;
+  guardarPesosBase_(curso, periodo, { actividades: w.actividades, autoeval: w.autoeval, coeval: w.coeval, final: w.final });
+  registrar_('especial_eliminada', curso, nombre);
+  return { ok: true };
+}
+
 // Notas de un curso y periodo: una fila por estudiante y actividad.
 function getGrades(curso, periodo) {
   return filas_('Notas')
@@ -342,6 +442,10 @@ function doPost(e) {
       case 'getAttendance':    return responder_(getAttendance(body.curso, body.fecha));
       case 'getAttendanceCurso': return responder_(getAttendanceCurso(body.curso));
       case 'getGrades':        return responder_(getGrades(body.curso, body.periodo));
+      case 'getWeights':       return responder_(getWeights(body.curso, body.periodo));
+      case 'saveWeights':      return responder_(saveWeights(body.curso, body.periodo, body.pesos || {}));
+      case 'addSpecial':       return responder_(addSpecial(body.curso, body.periodo, body.nombre, body.peso));
+      case 'removeSpecial':    return responder_(removeSpecial(body.curso, body.periodo, body.nombre));
       case 'addStudent':       return responder_(addStudent(body.curso, body.nombre));
       case 'previewImport':    return responder_(previewImport(body.curso, body.texto));
       case 'importStudents':   return responder_(importStudents(body.curso, body.nombres));

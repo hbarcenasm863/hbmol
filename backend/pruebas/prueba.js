@@ -76,6 +76,32 @@ afirmar('getGrades devuelve las notas del periodo', notasCurso.length >= 1 && no
 afirmar('códigos guardados como texto (formato @)', libros[libroId].hojas['Estudiantes'].datos.length > 1);
 
 
+// ── Pesos de evaluación ──
+const w0 = run(`getWeights('1004', '1')`);
+afirmar('pesos por defecto 60/5/5/30 sin especiales', w0.actividades === 60 && w0.autoeval === 5 && w0.coeval === 5 && w0.final === 30 && w0.especiales.length === 0, w0);
+const malaSuma = run(`saveWeights('1004', '1', {actividades:60, autoeval:5, coeval:5, final:25})`);
+afirmar('pesos que no suman 100 se rechazan', malaSuma.error === 'suma_no_100', malaSuma);
+const buenaSuma = run(`saveWeights('1004', '1', {actividades:60, autoeval:5, coeval:5, final:30})`);
+afirmar('pesos que suman 100 se guardan', buenaSuma.ok === true);
+run(`addSpecial('1004', '1', 'Examen', 20)`);
+const w1 = run(`getWeights('1004', '1')`);
+afirmar('especial de 20% sale de actividades (60→40)', w1.actividades === 40 && w1.final === 30 && sumaPesos(w1) === 100, w1);
+run(`addSpecial('1004', '1', 'Proyecto', 50)`);
+const w2 = run(`getWeights('1004', '1')`);
+afirmar('especial de 50% toma 40 de actividades y 10 del final', w2.actividades === 0 && w2.final === 20 && sumaPesos(w2) === 100, w2);
+const repetida = run(`addSpecial('1004', '1', 'examen', 5)`);
+afirmar('especial con nombre repetido se rechaza', repetida.error === 'nombre_repetido', repetida);
+const excede = run(`addSpecial('1004', '1', 'Otra', 90)`);
+afirmar('especial que excede el 100% se rechaza', excede.error === 'peso_excede_total', excede);
+// Nota reservada y nota de especial
+run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',curso:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'§esp:Examen',valor:4.5,pwd:'clave-prueba'})}})`);
+run(`removeSpecial('1004', '1', 'Proyecto')`);
+const w3 = run(`getWeights('1004', '1')`);
+afirmar('quitar especial devuelve su peso a actividades (0→50)', w3.actividades === 50 && sumaPesos(w3) === 100 && w3.especiales.length === 1, w3);
+const notasEsp = libros[libroId].hojas['Notas'].datos.filter(f => f[3] === '§esp:Proyecto');
+afirmar('quitar especial borra sus notas', notasEsp.length === 0);
+function sumaPesos(w) { return w.actividades + w.autoeval + w.coeval + w.final + w.especiales.reduce((a, e) => a + e.peso, 0); }
+
 // Límite de intentos: 10 fallos bloquean; ni la clave correcta entra durante el bloqueo
 const fallidos = [];
 for (let i = 0; i < 9; i++) fallidos.push(run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'mal'})}}).getContent()`));

@@ -14,7 +14,13 @@ function Hoja(datos) {
     getLastRow: () => datos.length,
     getRange(r, c, nr, nc) {
       return {
-        setValues(v) { for (let i = 0; i < v.length; i++) datos[r - 1 + i] = v[i].slice(); },
+        setValues(v) {
+          for (let i = 0; i < v.length; i++) {
+            const fila = datos[r - 1 + i] || (datos[r - 1 + i] = []);
+            for (let j = 0; j < v[i].length; j++) fila[c - 1 + j] = v[i][j];
+          }
+          return this;
+        },
         getValues() { return datos.slice(r - 1, r - 1 + nr).map(f => f.slice(c - 1, c - 1 + nc)); },
         setValue(v) { datos[r - 1][c - 1] = v; return this; },
         setNumberFormat() { return this; }
@@ -22,6 +28,7 @@ function Hoja(datos) {
     },
     getDataRange() { return { getValues: () => datos.map(f => f.slice()) }; },
     appendRow(f) { datos.push(f.slice()); },
+    deleteRow(n) { datos.splice(n - 1, 1); },
     setFrozenRows() {}
   };
   return h;

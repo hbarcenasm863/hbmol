@@ -191,10 +191,28 @@ th.act{min-width:110px}
           <div class="row">
             <input type="text" id="nuevaActividad" placeholder="Nueva actividad (ej. Taller 1)" onkeydown="if(event.key==='Enter')agregarActividad()">
             <button class="btn sec" onclick="agregarActividad()">Agregar columna</button>
+            <button class="btn sec" onclick="togglePesos()">Pesos</button>
           </div>
         </div>
+        <div class="card hidden" id="panelPesos">
+          <div class="row" style="margin-bottom:8px">
+            <label class="muted">Actividades <input type="number" id="pAct" min="0" max="100" step="0.1" style="width:90px" oninput="pintarTotalPesos()"></label>
+            <label class="muted">Autoevaluación <input type="number" id="pAuto" min="0" max="100" step="0.1" style="width:90px" oninput="pintarTotalPesos()"></label>
+            <label class="muted">Coevaluación <input type="number" id="pCo" min="0" max="100" step="0.1" style="width:90px" oninput="pintarTotalPesos()"></label>
+            <label class="muted">Final <input type="number" id="pFin" min="0" max="100" step="0.1" style="width:90px" oninput="pintarTotalPesos()"></label>
+            <span id="pTotal" class="muted"></span>
+            <button class="btn" onclick="guardarPesos()">Guardar pesos</button>
+          </div>
+          <div id="listaEspeciales"></div>
+          <div class="row" style="margin-top:10px">
+            <input type="text" id="espNombre" placeholder="Actividad especial (ej. Examen)" style="flex:1;min-width:180px">
+            <input type="number" id="espPeso" min="1" max="100" step="0.1" placeholder="%" style="width:90px">
+            <button class="btn sec" onclick="agregarEspecial()">Agregar especial</button>
+          </div>
+          <div class="msg" id="msgPesos"></div>
+        </div>
         <div class="tabla-wrap" id="tablaNotas"></div>
-        <div class="muted" style="margin-top:8px">Enter baja a la fila siguiente; Shift+Enter sube. Las flechas también mueven la selección. El promedio es simple, sin pesos.</div>
+        <div class="muted" style="margin-top:8px">Enter baja a la fila siguiente; Shift+Enter sube. Las flechas también mueven la selección. La definitiva usa los pesos de este periodo (botón «Pesos»).</div>
       </section>
 
       <!-- ESTUDIANTES -->
@@ -253,6 +271,16 @@ let historial = {fechas: [], mapa: {}};    // tabla histórica: mapa[id][fecha] 
 let notas = {actividades: [], mapa: {}};   // periodo actual: mapa[id][actividad] = valor
 let instalarEvt = null;
 let previaActual = null;
+let pesos = {actividades: 60, autoeval: 5, coeval: 5, final: 30, especiales: []};
+const CLAVE = {autoeval: '§autoeval', coeval: '§coeval', final: '§final'};
+const PREF_ESP = '§esp:';
+const ERR_PESOS = {
+  suma_no_100: 'Los pesos deben sumar 100 con las especiales',
+  peso_invalido: 'Revisa los pesos: deben estar entre 0 y 100',
+  nombre_repetido: 'Ya existe una actividad especial con ese nombre',
+  peso_excede_total: 'La actividad especial supera el 100%',
+  nombre_vacio: 'Escribe el nombre de la actividad'
+};
 
 /* ═══ RED ═══ */
 async function post(body) {
@@ -355,6 +383,7 @@ async function cargarCurso() {
     estudiantes = Array.isArray(est) ? est : [];
     armarHistorial(Array.isArray(hist) ? hist : []);
     armarNotas(Array.isArray(notasRes) ? notasRes : []);
+    await cargarPesos();
     await cargarMarcasDia();
     estadoGuardado('', 'Listo');
   } catch (e) { estadoGuardado('err', 'No se pudo cargar el curso'); }
@@ -374,10 +403,20 @@ function armarNotas(filas) {
   const actividades = [];
   const mapa = {};
   filas.forEach(f => {
-    if (!actividades.includes(f.actividad)) actividades.push(f.actividad);
+    if (!String(f.actividad).startsWith('§') && !actividades.includes(f.actividad)) actividades.push(f.actividad);
     (mapa[f.estudianteId] = mapa[f.estudianteId] || {})[f.actividad] = f.valor;
   });
   notas = {actividades, mapa};
+}
+async function cargarPesos() {
+  try {
+    const r = await post({action:'getWeights', curso, periodo});
+    if (r && !r.error) pesos = {
+      actividades: r.actividades, autoeval: r.autoeval, coeval: r.coeval, final: r.final,
+      especiales: Array.isArray(r.especiales) ? r.especiales : []
+    };
+  } catch (e) { /* se queda con los últimos pesos conocidos */ }
+  pintarPanelPesos();
 }
 async function cargarMarcasDia() {
   const r = await post({action:'getAttendance', curso, fecha});
@@ -475,6 +514,7 @@ async function setPeriodo(p) {
   try {
     const r = await post({action:'getGrades', curso, periodo});
     armarNotas(Array.isArray(r) ? r : []);
+    await cargarPesos();
     estadoGuardado('', 'Listo');
   } catch (e) { estadoGuardado('err', 'No se pudo cargar el periodo'); }
   renderNotas();
@@ -486,7 +526,7 @@ function agregarActividad() {
   if (!notas.actividades.includes(nombre)) notas.actividades.push(nombre);
   input.value = '';
   renderNotas();
-  const c = notas.actividades.indexOf(nombre);
+  const c = columnasNotas().findIndex(col => col.clave === nombre);
   setTimeout(() => { const d = celdaNota(0, c); if (d) d.focus(); }, 0);
 }
 function celdaNota(r, c) {
@@ -496,19 +536,21 @@ function renderNotas() {
   const cont = document.getElementById('tablaNotas');
   const act = ordenar(activos());
   if (!act.length) { cont.innerHTML = '<p class="muted" style="padding:14px">Este curso no tiene estudiantes activos.</p>'; return; }
-  if (!notas.actividades.length) {
+  const cols = columnasNotas();
+  if (!cols.length) {
     cont.innerHTML = '<p class="muted" style="padding:14px">Escribe el nombre de una actividad arriba para empezar a digitar notas.</p>';
     return;
   }
-  const cab = notas.actividades.map(a => `<th class="act">${escapar(a)}</th>`).join('');
+  const cab = cols.map(col => `<th class="act">${escapar(col.etiqueta)}</th>`).join('');
   const filas = act.map((e, r) => {
-    const celdas = notas.actividades.map((a, c) => {
+    const celdas = cols.map((col, c) => {
+      const a = col.clave;
       const v = (notas.mapa[e.id] || {})[a];
       const vTxt = v === undefined || v === '' ? '' : Number(v).toFixed(1);
       const baja = v !== undefined && v !== '' && Number(v) < 3;
       return `<td class="nota ${baja?'baja':''}"><input type="number" min="0" max="5" step="0.1" value="${vTxt}"
           data-r="${r}" data-c="${c}" data-id="${e.id}" data-a="${escapar(a)}"
-          onkeydown="teclaNota(event,${r},${c})" onchange="guardarNota(this)" aria-label="${escapar(e.nombre)} · ${escapar(a)}"></td>`;
+          onkeydown="teclaNota(event,${r},${c})" onchange="guardarNota(this)" aria-label="${escapar(e.nombre)} · ${escapar(col.etiqueta)}"></td>`;
     }).join('');
     return `<tr><td class="sticky" title="${escapar(e.nombre)}">${escapar(e.nombre)}</td>${celdas}<td class="prom" id="prom-${e.id}">${promedio(e.id)}</td></tr>`;
   }).join('');
@@ -516,11 +558,105 @@ function renderNotas() {
 }
 // Un decimal SIN aproximar (como en gestionqm): 2.96 → 2.9
 function unDecimal(x) { return (Math.floor(x * 10 + 1e-7) / 10).toFixed(1); }
+function columnasNotas() {
+  const cols = notas.actividades.map(a => ({clave: a, etiqueta: a}));
+  cols.push({clave: CLAVE.autoeval, etiqueta: 'Autoevaluación'});
+  cols.push({clave: CLAVE.coeval, etiqueta: 'Coevaluación'});
+  cols.push({clave: CLAVE.final, etiqueta: 'Final'});
+  pesos.especiales.forEach(e => cols.push({clave: PREF_ESP + e.nombre, etiqueta: '★ ' + e.nombre}));
+  return cols;
+}
+// Definitiva ponderada como en gestionqm: la media de actividades pesa actividades%,
+// cada componente pesa lo suyo, y un componente sin nota cuenta como 0.
+// Sin ninguna nota en el estudiante, no hay definitiva (null).
 function promedioNum(id) {
-  const vals = notas.actividades.map(a => (notas.mapa[id] || {})[a]).filter(v => v !== undefined && v !== '').map(Number);
-  return vals.length ? vals.reduce((x, y) => x + y, 0) / vals.length : null;
+  const reg = (notas.mapa[id] || {});
+  const valores = notas.actividades.map(a => reg[a]).filter(v => v !== undefined && v !== '').map(Number);
+  const hayNotas = Object.keys(reg).some(k => reg[k] !== undefined && reg[k] !== '');
+  if (!hayNotas) return null;
+  const actAvg = valores.length ? valores.reduce((x, y) => x + y, 0) / valores.length : 0;
+  const v = clave => (reg[clave] === undefined || reg[clave] === '') ? 0 : Number(reg[clave]);
+  let suma = actAvg * pesos.actividades / 100
+    + v(CLAVE.autoeval) * pesos.autoeval / 100
+    + v(CLAVE.coeval) * pesos.coeval / 100
+    + v(CLAVE.final) * pesos.final / 100;
+  pesos.especiales.forEach(e => { suma += v(PREF_ESP + e.nombre) * e.peso / 100; });
+  const total = pesos.actividades + pesos.autoeval + pesos.coeval + pesos.final
+    + pesos.especiales.reduce((a, e) => a + e.peso, 0);
+  return total ? suma / (total / 100) : null;
 }
 function promedio(id) { const p = promedioNum(id); return p === null ? '—' : unDecimal(p); }
+
+/* ── Panel de pesos ── */
+function togglePesos() {
+  document.getElementById('panelPesos').classList.toggle('hidden');
+  pintarPanelPesos();
+}
+function pintarPanelPesos() {
+  const set = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+  set('pAct', pesos.actividades); set('pAuto', pesos.autoeval);
+  set('pCo', pesos.coeval); set('pFin', pesos.final);
+  const lista = document.getElementById('listaEspeciales');
+  if (lista) lista.innerHTML = pesos.especiales.length
+    ? pesos.especiales.map(e => `<span style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--bord);border-radius:999px;padding:3px 6px 3px 10px;margin:2px 6px 2px 0;background:#fff">★ ${escapar(e.nombre)} · ${Number(e.peso)}%
+        <button class="btn sec" style="padding:0 6px;margin-left:4px" onclick="quitarEspecial('${escapar(e.nombre).replace(/'/g,'&#39;')}')" aria-label="Quitar ${escapar(e.nombre)}">×</button></span>`).join('')
+    : '<p class="muted" style="margin:0 0 6px">Sin actividades especiales.</p>';
+  pintarTotalPesos();
+}
+function leerPesosForm() {
+  const n = id => Number(document.getElementById(id).value);
+  return {actividades: n('pAct'), autoeval: n('pAuto'), coeval: n('pCo'), final: n('pFin')};
+}
+function pintarTotalPesos() {
+  const f = leerPesosForm();
+  const total = f.actividades + f.autoeval + f.coeval + f.final
+    + pesos.especiales.reduce((a, e) => a + Number(e.peso), 0);
+  const el = document.getElementById('pTotal');
+  if (!el) return;
+  const ok = Math.abs(total - 100) < 0.05;
+  el.textContent = 'Total: ' + (Math.round(total * 10) / 10) + ' / 100' + (ok ? ' ✓' : ' (debe ser 100)');
+  el.className = ok ? 'ok' : 'err';
+}
+// Como escribir(), pero devuelve el error del backend en vez de lanzarlo (para mensajes específicos)
+async function escribirPesos(body) {
+  estadoGuardado('guardando', 'Guardando…');
+  const r = await post(body);
+  if (r && r.error) { estadoGuardado('err', 'No se guardó'); return r; }
+  estadoGuardado('ok', 'Guardado ✓');
+  return r;
+}
+function msgPesos(t, err) { const m = document.getElementById('msgPesos'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
+async function guardarPesos() {
+  const f = leerPesosForm();
+  if (Object.values(f).some(v => isNaN(v))) return msgPesos('Completa los cuatro pesos', true);
+  try {
+    const r = await escribirPesos({action:'saveWeights', curso, periodo, pesos: f});
+    if (r && r.error) return msgPesos(ERR_PESOS[r.error] || 'No se guardaron los pesos', true);
+    msgPesos('Pesos guardados', false);
+    await setPeriodo(periodo);
+  } catch (e) { msgPesos('No se guardaron los pesos', true); }
+}
+async function agregarEspecial() {
+  const nombre = document.getElementById('espNombre').value.replace(/\s+/g, ' ').trim();
+  const peso = Number(document.getElementById('espPeso').value);
+  try {
+    const r = await escribirPesos({action:'addSpecial', curso, periodo, nombre, peso});
+    if (r && r.error) return msgPesos(ERR_PESOS[r.error] || 'No se agregó la actividad', true);
+    document.getElementById('espNombre').value = '';
+    document.getElementById('espPeso').value = '';
+    msgPesos('Actividad especial agregada', false);
+    await setPeriodo(periodo);
+  } catch (e) { msgPesos('No se agregó la actividad', true); }
+}
+async function quitarEspecial(nombre) {
+  if (!confirm('¿Quitar "' + nombre + '"? Se borrarán sus notas y su peso volverá a Actividades.')) return;
+  try {
+    const r = await escribirPesos({action:'removeSpecial', curso, periodo, nombre});
+    if (r && r.error) return msgPesos('No se pudo quitar la actividad', true);
+    msgPesos('Actividad especial quitada', false);
+    await setPeriodo(periodo);
+  } catch (e) { msgPesos('No se pudo quitar la actividad', true); }
+}
 function statsNotasHtml() {
   const proms = activos().map(e => promedioNum(e.id)).filter(x => x !== null);
   if (!proms.length) return '<div class="stats" id="statsNotas"></div>';
@@ -539,7 +675,7 @@ function statsNotasHtml() {
 }
 function teclaNota(ev, r, c) {
   const total = activos().length - 1;
-  const cols = notas.actividades.length - 1;
+  const cols = columnasNotas().length - 1;
   let nr = r, nc = c;
   if (ev.key === 'Enter') nr = ev.shiftKey ? r - 1 : r + 1;
   else if (ev.key === 'ArrowDown') nr = r + 1;
