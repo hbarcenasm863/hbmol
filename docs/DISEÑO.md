@@ -47,5 +47,5 @@ Cambios frente a los libros actuales:
 ## 6. Decisiones pendientes
 
 1. Nombre definitivo del repositorio y del producto (hoy: `hbmol`).
-2. ¿Se conserva Apps Script o se migra a otra base de datos?
+2. ~~¿Se conserva Apps Script o se migra a otra base de datos?~~ **Decidido: se mantiene Apps Script** (ver `backend/Code.gs`).
 3. ¿La migración de datos de 2026 se hace como importación única?

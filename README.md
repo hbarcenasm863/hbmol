@@ -18,7 +18,7 @@ Es la evolución de dos herramientas separadas que hoy usan libros distintos
 ## Estado
 
 - [x] Documento de diseño y modelo de datos (`docs/DISEÑO.md`)
-- [ ] Backend unificado en Apps Script (un solo proyecto y un solo router)
+- [x] Backend unificado en Apps Script: router, libro por año, estudiantes, asistencia y notas (`backend/Code.gs`, sin probar aún en Apps Script)
 - [ ] Frontend PWA unificado
 - [ ] Migración de datos desde los libros actuales
 - [ ] Pruebas en Android real
