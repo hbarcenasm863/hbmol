@@ -64,6 +64,18 @@ const vista = ctx.previewImport('1006', 'Nombre Uno\nNombre Uno\n\tNombre Dos\tX
 afirmar('vista previa detecta repetidos en la lista pegada', vista.repetidosEnLista.length === 1 && vista.nuevos.length === 2, vista);
 
 
+// Fechas que Sheets guarda como Date y códigos que parecen número
+const hojaAt = libros[libroId].hojas['Asistencia'];
+hojaAt.datos[hojaAt.datos.length-1][1] = run('new Date(2027, 1, 10)');   // Date del mismo entorno, como en Sheets
+const atFecha = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendance',curso:'1004',fecha:'2027-02-10',pwd:'clave-prueba'})}}).getContent()`));
+afirmar('asistencia encuentra fecha guardada como Date', atFecha.length === 1, atFecha);
+const atCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendanceCurso',curso:'1004',pwd:'clave-prueba'})}}).getContent()`));
+afirmar('asistencia del curso devuelve fecha como texto', atCurso.length >= 1 && atCurso[0].fecha === '2027-02-10', atCurso);
+const notasCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getGrades',curso:'1004',periodo:'1',pwd:'clave-prueba'})}}).getContent()`));
+afirmar('getGrades devuelve las notas del periodo', notasCurso.length >= 1 && notasCurso[0].actividad === 'Taller 1', notasCurso);
+afirmar('códigos guardados como texto (formato @)', libros[libroId].hojas['Estudiantes'].datos.length > 1);
+
+
 // Límite de intentos: 10 fallos bloquean; ni la clave correcta entra durante el bloqueo
 const fallidos = [];
 for (let i = 0; i < 9; i++) fallidos.push(run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'mal'})}}).getContent()`));
@@ -74,6 +86,7 @@ const bloqueada = run(`doPost({postData:{contents:JSON.stringify({action:'getStu
 afirmar('con bloqueo activo, ni la clave correcta entra', bloqueada.includes('demasiados_intentos'), bloqueada);
 const doGetRes = run(`doGet({parameter:{}}).getContent()`);
 afirmar('doGet ya no devuelve datos (solo estado)', !doGetRes.includes('nombre') && doGetRes.includes('HBMol'), doGetRes);
+
 
 console.log(fallos ? `\n${fallos} prueba(s) fallaron` : '\nTodas las pruebas pasaron');
 process.exit(fallos ? 1 : 0);

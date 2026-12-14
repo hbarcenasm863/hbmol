@@ -16,7 +16,8 @@ function Hoja(datos) {
       return {
         setValues(v) { for (let i = 0; i < v.length; i++) datos[r - 1 + i] = v[i].slice(); },
         getValues() { return datos.slice(r - 1, r - 1 + nr).map(f => f.slice(c - 1, c - 1 + nc)); },
-        setValue(v) { datos[r - 1][c - 1] = v; }
+        setValue(v) { datos[r - 1][c - 1] = v; return this; },
+        setNumberFormat() { return this; }
       };
     },
     getDataRange() { return { getValues: () => datos.map(f => f.slice()) }; },
@@ -37,7 +38,11 @@ function Libro(id) {
 const context = {
   console,
   Utilities: {
-    formatDate: () => '2027',
+    formatDate: (d, tz, fmt) => {
+      const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
+      if (fmt === 'yyyy') return '2027';   // año fijo de la prueba
+      return `${y}-${m}-${dd}`;
+    },
     getUuid: () => require('crypto').randomUUID()
   },
   PropertiesService: { getScriptProperties: () => ({

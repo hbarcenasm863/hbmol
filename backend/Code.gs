@@ -81,6 +81,12 @@ function asegurarHojas_(ss) {
 
 // ═══ UTILIDADES ══════════════════════════════════════════════
 
+// Sheets convierte textos como '2027-02-10' en fechas. Siempre se compara como texto yyyy-MM-dd.
+function fechaTexto_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, ZONA, 'yyyy-MM-dd');
+  return String(v);
+}
+
 function filas_(hoja) {
   const sh = libro_().getSheetByName(hoja);
   if (!sh || sh.getLastRow() < 2) return [];
@@ -188,7 +194,10 @@ function addStudent(curso, nombre) {
   try {
     const usados = codigosUsados_();
     const codigo = nuevoCodigoUnico_(usados);
-    libro_().getSheetByName('Estudiantes').appendRow([uid_(), curso, n, codigo, true]);
+    const sh = libro_().getSheetByName('Estudiantes');
+    const fila = sh.getLastRow() + 1;
+    sh.getRange(fila, 4).setNumberFormat('@');      // código como texto, nunca número
+    sh.getRange(fila, 1, 1, 5).setValues([[uid_(), curso, n, codigo, true]]);
     registrar_('alta_estudiante', curso, n);
     return { codigo: codigo, nombre: n };
   } finally { lock.releaseLock(); }
@@ -234,7 +243,9 @@ function importStudents(curso, nombres) {
       return [uid_(), curso, n, nuevoCodigoUnico_(usados), true];
     });
     if (filasNuevas.length) {
-      sh.getRange(sh.getLastRow() + 1, 1, filasNuevas.length, 5).setValues(filasNuevas);
+      const ini = sh.getLastRow() + 1;
+      sh.getRange(ini, 4, filasNuevas.length, 1).setNumberFormat('@');   // códigos como texto
+      sh.getRange(ini, 1, filasNuevas.length, 5).setValues(filasNuevas);
     }
     registrar_('carga_estudiantes', curso, filasNuevas.length + ' estudiantes');
     return {
@@ -261,8 +272,22 @@ function setStudentActive(id, activo) {
 
 function getAttendance(curso, fecha) {
   return filas_('Asistencia')
-    .filter(function (f) { return f[0] === curso && String(f[1]) === fecha; })
+    .filter(function (f) { return f[0] === curso && fechaTexto_(f[1]) === fecha; })
     .map(function (f) { return { estudianteId: f[2], estado: f[3] }; });
+}
+
+// Toda la asistencia del curso (para la tabla histórica).
+function getAttendanceCurso(curso) {
+  return filas_('Asistencia')
+    .filter(function (f) { return f[0] === curso; })
+    .map(function (f) { return { fecha: fechaTexto_(f[1]), estudianteId: f[2], estado: f[3] }; });
+}
+
+// Notas de un curso y periodo: una fila por estudiante y actividad.
+function getGrades(curso, periodo) {
+  return filas_('Notas')
+    .filter(function (f) { return f[0] === curso && String(f[1]) === String(periodo); })
+    .map(function (f) { return { estudianteId: f[2], actividad: f[3], valor: f[4] }; });
 }
 
 // Una sola marca por estudiante y fecha: si existe, se reemplaza.
@@ -271,7 +296,7 @@ function markAttendance(curso, fecha, estudianteId, estado) {
   const sh = libro_().getSheetByName('Asistencia');
   const datos = sh.getDataRange().getValues();
   for (let i = 1; i < datos.length; i++) {
-    if (datos[i][0] === curso && String(datos[i][1]) === fecha && datos[i][2] === estudianteId) {
+    if (datos[i][0] === curso && fechaTexto_(datos[i][1]) === fecha && datos[i][2] === estudianteId) {
       sh.getRange(i + 1, 4).setValue(estado);
       return { ok: true };
     }
@@ -315,6 +340,8 @@ function doPost(e) {
     switch (body.action) {
       case 'getStudents':      return responder_(getStudents(body.curso));
       case 'getAttendance':    return responder_(getAttendance(body.curso, body.fecha));
+      case 'getAttendanceCurso': return responder_(getAttendanceCurso(body.curso));
+      case 'getGrades':        return responder_(getGrades(body.curso, body.periodo));
       case 'addStudent':       return responder_(addStudent(body.curso, body.nombre));
       case 'previewImport':    return responder_(previewImport(body.curso, body.texto));
       case 'importStudents':   return responder_(importStudents(body.curso, body.nombres));
