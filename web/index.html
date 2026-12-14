@@ -124,6 +124,8 @@ th.act{min-width:110px}
   th.sticky,td.sticky{min-width:150px}
   .seg button{padding:8px 10px}
 }
+  .cat-header{background:#eef2ff;color:var(--navy);text-align:center}
+  .calc-cell{background:#f8fafc;font-weight:600;text-align:center}
 </style>
 </head>
 <body>
@@ -189,30 +191,23 @@ th.act{min-width:110px}
             <button data-p="3" onclick="setPeriodo('3')">Periodo 3</button>
           </div>
           <div class="row">
+            <select id="selCat" aria-label="Categoría de la nueva actividad" style="max-width:180px"></select>
             <input type="text" id="nuevaActividad" placeholder="Nueva actividad (ej. Taller 1)" onkeydown="if(event.key==='Enter')agregarActividad()">
-            <button class="btn sec" onclick="agregarActividad()">Agregar columna</button>
-            <button class="btn sec" onclick="togglePesos()">Pesos</button>
+            <button class="btn sec" onclick="agregarActividad()">Agregar actividad</button>
+            <button class="btn sec" onclick="togglePanelCats()">Categorías</button>
           </div>
         </div>
-        <div class="card hidden" id="panelPesos">
-          <div class="row" style="margin-bottom:8px">
-            <label class="muted">Actividades <input type="number" id="pAct" min="0" max="100" step="0.1" style="width:90px" oninput="pintarTotalPesos()"></label>
-            <label class="muted">Autoevaluación <input type="number" id="pAuto" min="0" max="100" step="0.1" style="width:90px" oninput="pintarTotalPesos()"></label>
-            <label class="muted">Coevaluación <input type="number" id="pCo" min="0" max="100" step="0.1" style="width:90px" oninput="pintarTotalPesos()"></label>
-            <label class="muted">Final <input type="number" id="pFin" min="0" max="100" step="0.1" style="width:90px" oninput="pintarTotalPesos()"></label>
-            <span id="pTotal" class="muted"></span>
-            <button class="btn" onclick="guardarPesos()">Guardar pesos</button>
+        <div class="card hidden" id="panelCats">
+          <div id="editorCats"></div>
+          <div class="row" style="margin-top:6px">
+            <button class="btn sec" onclick="agregarCategoriaEd()">+ Categoría</button>
+            <span id="pTotalCats" class="muted"></span>
+            <button class="btn" onclick="guardarEditorCategorias()">Guardar categorías</button>
           </div>
-          <div id="listaEspeciales"></div>
-          <div class="row" style="margin-top:10px">
-            <input type="text" id="espNombre" placeholder="Actividad especial (ej. Examen)" style="flex:1;min-width:180px">
-            <input type="number" id="espPeso" min="1" max="100" step="0.1" placeholder="%" style="width:90px">
-            <button class="btn sec" onclick="agregarEspecial()">Agregar especial</button>
-          </div>
-          <div class="msg" id="msgPesos"></div>
+          <div class="msg" id="msgCats"></div>
         </div>
         <div class="tabla-wrap" id="tablaNotas"></div>
-        <div class="muted" style="margin-top:8px">Enter baja a la fila siguiente; Shift+Enter sube. Las flechas también mueven la selección. La definitiva usa los pesos de este periodo (botón «Pesos»).</div>
+        <div class="muted" style="margin-top:8px">Enter baja a la fila siguiente; Shift+Enter sube. Las flechas también mueven la selección. Cada categoría promedia sus actividades; la definitiva pondera las categorías por su porcentaje.</div>
       </section>
 
       <!-- ESTUDIANTES -->
@@ -271,16 +266,7 @@ let historial = {fechas: [], mapa: {}};    // tabla histórica: mapa[id][fecha] 
 let notas = {actividades: [], mapa: {}};   // periodo actual: mapa[id][actividad] = valor
 let instalarEvt = null;
 let previaActual = null;
-let pesos = {actividades: 60, autoeval: 5, coeval: 5, final: 30, especiales: []};
-const CLAVE = {autoeval: '§autoeval', coeval: '§coeval', final: '§final'};
-const PREF_ESP = '§esp:';
-const ERR_PESOS = {
-  suma_no_100: 'Los pesos deben sumar 100 con las especiales',
-  peso_invalido: 'Revisa los pesos: deben estar entre 0 y 100',
-  nombre_repetido: 'Ya existe una actividad especial con ese nombre',
-  peso_excede_total: 'La actividad especial supera el 100%',
-  nombre_vacio: 'Escribe el nombre de la actividad'
-};
+
 
 /* ═══ RED ═══ */
 async function post(body) {
@@ -383,7 +369,7 @@ async function cargarCurso() {
     estudiantes = Array.isArray(est) ? est : [];
     armarHistorial(Array.isArray(hist) ? hist : []);
     armarNotas(Array.isArray(notasRes) ? notasRes : []);
-    await cargarPesos();
+    await cargarCategorias();
     await cargarMarcasDia();
     estadoGuardado('', 'Listo');
   } catch (e) { estadoGuardado('err', 'No se pudo cargar el curso'); }
@@ -407,16 +393,6 @@ function armarNotas(filas) {
     (mapa[f.estudianteId] = mapa[f.estudianteId] || {})[f.actividad] = f.valor;
   });
   notas = {actividades, mapa};
-}
-async function cargarPesos() {
-  try {
-    const r = await post({action:'getWeights', curso, periodo});
-    if (r && !r.error) pesos = {
-      actividades: r.actividades, autoeval: r.autoeval, coeval: r.coeval, final: r.final,
-      especiales: Array.isArray(r.especiales) ? r.especiales : []
-    };
-  } catch (e) { /* se queda con los últimos pesos conocidos */ }
-  pintarPanelPesos();
 }
 async function cargarMarcasDia() {
   const r = await post({action:'getAttendance', curso, fecha});
@@ -507,6 +483,70 @@ function renderTablaAsistencia() {
 }
 
 /* ═══ NOTAS ═══ */
+// Modelo como en planificadoruniversaldocente: cada periodo tiene categorías con un
+// porcentaje (suman 100) y cada categoría agrupa actividades. La nota de la categoría
+// es el promedio simple de sus notas; la definitiva pondera las categorías por su %
+// y no cuenta las categorías que aún no tienen notas.
+let categorias = [];   // [{nombre, peso, actividades:[]}] del periodo actual
+let edCats = [];       // copia editable en el panel
+const ERR_CAT = {
+  suma_no_100: 'Los porcentajes de las categorías deben sumar 100',
+  peso_invalido: 'Revisa los porcentajes: deben estar entre 0 y 100',
+  nombre_vacio: 'Hay una categoría o actividad sin nombre',
+  categoria_repetida: 'Hay dos categorías con el mismo nombre',
+  actividad_repetida: 'Una actividad aparece dos veces en el periodo',
+  actividad_no_existe: 'Esa actividad no está en el periodo',
+  categorias_invalidas: 'No se pudieron leer las categorías'
+};
+
+async function cargarCategorias() {
+  try {
+    const r = await post({action:'getCategorias', curso, periodo});
+    if (Array.isArray(r)) categorias = r;
+  } catch (e) { /* conserva las últimas categorías conocidas */ }
+  pintarSelectorCategorias();
+}
+function pintarSelectorCategorias() {
+  const sel = document.getElementById('selCat');
+  if (!sel) return;
+  const previo = sel.value;
+  sel.innerHTML = categorias.length
+    ? categorias.map((c, k) => `<option value="${k}">${escapar(c.nombre)}</option>`).join('')
+    : '<option value="">Sin categorías</option>';
+  if (previo !== '' && categorias[previo]) sel.value = previo;
+}
+// Columnas digitables, en el orden en que aparecen (solo categorías con actividades).
+function columnasNotas() {
+  const cols = [];
+  categorias.forEach((cat, k) => cat.actividades.forEach(a => cols.push({clave: a, etiqueta: a, cat: k})));
+  return cols;
+}
+function grupos() { return categorias.filter(c => c.actividades.length); }
+
+function msgCats(t, err) { const m = document.getElementById('msgCats'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
+function activityHasGrades(nombre) {
+  return Object.values(notas.mapa).some(reg => reg[nombre] !== undefined && reg[nombre] !== '');
+}
+
+// Guarda categorías completas. Si una actividad con notas desaparece, pide confirmación.
+async function guardarCategorias(nuevas) {
+  const antes = categorias.flatMap(c => c.actividades);
+  const despues = nuevas.flatMap(c => c.actividades.map(a => a.toLowerCase()));
+  const conNotas = antes.filter(a => !despues.includes(a.toLowerCase()) && activityHasGrades(a));
+  if (conNotas.length && !confirm('Quitar "' + conNotas.join('", "') + '" borrará sus notas. ¿Continuar?')) return {cancelado: true};
+  estadoGuardado('guardando', 'Guardando…');
+  try {
+    const r = await post({action:'saveCategorias', curso, periodo, categorias: nuevas});
+    if (r && r.error) { estadoGuardado('err', 'No se guardó'); return {error: ERR_CAT[r.error] || 'No se guardaron las categorías'}; }
+    estadoGuardado('ok', 'Guardado ✓');
+  } catch (e) {
+    estadoGuardado('err', 'No se guardó · revisa la conexión');
+    return {error: 'No se guardaron las categorías (revisa la conexión)'};
+  }
+  await setPeriodo(periodo);
+  return {ok: true};
+}
+
 async function setPeriodo(p) {
   periodo = p;
   document.querySelectorAll('#segPeriodo button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
@@ -514,148 +554,156 @@ async function setPeriodo(p) {
   try {
     const r = await post({action:'getGrades', curso, periodo});
     armarNotas(Array.isArray(r) ? r : []);
-    await cargarPesos();
+    await cargarCategorias();
     estadoGuardado('', 'Listo');
   } catch (e) { estadoGuardado('err', 'No se pudo cargar el periodo'); }
   renderNotas();
 }
-function agregarActividad() {
+async function agregarActividad() {
   const input = document.getElementById('nuevaActividad');
   const nombre = input.value.replace(/\s+/g, ' ').trim();
+  const k = document.getElementById('selCat').value;
   if (!nombre) return;
-  if (!notas.actividades.includes(nombre)) notas.actividades.push(nombre);
-  input.value = '';
-  renderNotas();
-  const c = columnasNotas().findIndex(col => col.clave === nombre);
-  setTimeout(() => { const d = celdaNota(0, c); if (d) d.focus(); }, 0);
+  if (k === '' || !categorias[k]) return estadoGuardado('err', 'Crea primero una categoría en «Categorías»');
+  const copia = categorias.map(c => ({nombre: c.nombre, peso: c.peso, actividades: c.actividades.slice()}));
+  copia[k].actividades.push(nombre);
+  const r = await guardarCategorias(copia);
+  if (r.error) return estadoGuardado('err', r.error);
+  if (r.ok) {
+    input.value = '';
+    const c = columnasNotas().findIndex(col => col.clave === nombre);
+    setTimeout(() => { const d = celdaNota(0, c); if (d) d.focus(); }, 0);
+  }
 }
 function celdaNota(r, c) {
   return document.querySelector(`#tablaNotas input[data-r="${r}"][data-c="${c}"]`);
 }
-function renderNotas() {
-  const cont = document.getElementById('tablaNotas');
-  const act = ordenar(activos());
-  if (!act.length) { cont.innerHTML = '<p class="muted" style="padding:14px">Este curso no tiene estudiantes activos.</p>'; return; }
-  const cols = columnasNotas();
-  if (!cols.length) {
-    cont.innerHTML = '<p class="muted" style="padding:14px">Escribe el nombre de una actividad arriba para empezar a digitar notas.</p>';
-    return;
-  }
-  const cab = cols.map(col => `<th class="act">${escapar(col.etiqueta)}</th>`).join('');
-  const filas = act.map((e, r) => {
-    const celdas = cols.map((col, c) => {
-      const a = col.clave;
-      const v = (notas.mapa[e.id] || {})[a];
-      const vTxt = v === undefined || v === '' ? '' : Number(v).toFixed(1);
-      const baja = v !== undefined && v !== '' && Number(v) < 3;
-      return `<td class="nota ${baja?'baja':''}"><input type="number" min="0" max="5" step="0.1" value="${vTxt}"
-          data-r="${r}" data-c="${c}" data-id="${e.id}" data-a="${escapar(a)}"
-          onkeydown="teclaNota(event,${r},${c})" onchange="guardarNota(this)" aria-label="${escapar(e.nombre)} · ${escapar(col.etiqueta)}"></td>`;
-    }).join('');
-    return `<tr><td class="sticky" title="${escapar(e.nombre)}">${escapar(e.nombre)}</td>${celdas}<td class="prom" id="prom-${e.id}">${promedio(e.id)}</td></tr>`;
-  }).join('');
-  cont.innerHTML = statsNotasHtml() + `<div class="tabla-wrap"><table><thead><tr><th class="sticky">Estudiante</th>${cab}<th>Promedio</th></tr></thead><tbody>${filas}</tbody></table></div>`;
-}
-// Un decimal SIN aproximar (como en gestionqm): 2.96 → 2.9
-function unDecimal(x) { return (Math.floor(x * 10 + 1e-7) / 10).toFixed(1); }
-function columnasNotas() {
-  const cols = notas.actividades.map(a => ({clave: a, etiqueta: a}));
-  cols.push({clave: CLAVE.autoeval, etiqueta: 'Autoevaluación'});
-  cols.push({clave: CLAVE.coeval, etiqueta: 'Coevaluación'});
-  cols.push({clave: CLAVE.final, etiqueta: 'Final'});
-  pesos.especiales.forEach(e => cols.push({clave: PREF_ESP + e.nombre, etiqueta: '★ ' + e.nombre}));
-  return cols;
-}
-// Definitiva ponderada como en gestionqm: la media de actividades pesa actividades%,
-// cada componente pesa lo suyo, y un componente sin nota cuenta como 0.
-// Sin ninguna nota en el estudiante, no hay definitiva (null).
-function promedioNum(id) {
-  const reg = (notas.mapa[id] || {});
-  const valores = notas.actividades.map(a => reg[a]).filter(v => v !== undefined && v !== '').map(Number);
-  const hayNotas = Object.keys(reg).some(k => reg[k] !== undefined && reg[k] !== '');
-  if (!hayNotas) return null;
-  const actAvg = valores.length ? valores.reduce((x, y) => x + y, 0) / valores.length : 0;
-  const v = clave => (reg[clave] === undefined || reg[clave] === '') ? 0 : Number(reg[clave]);
-  let suma = actAvg * pesos.actividades / 100
-    + v(CLAVE.autoeval) * pesos.autoeval / 100
-    + v(CLAVE.coeval) * pesos.coeval / 100
-    + v(CLAVE.final) * pesos.final / 100;
-  pesos.especiales.forEach(e => { suma += v(PREF_ESP + e.nombre) * e.peso / 100; });
-  const total = pesos.actividades + pesos.autoeval + pesos.coeval + pesos.final
-    + pesos.especiales.reduce((a, e) => a + e.peso, 0);
-  return total ? suma / (total / 100) : null;
-}
-function promedio(id) { const p = promedioNum(id); return p === null ? '—' : unDecimal(p); }
 
-/* ── Panel de pesos ── */
-function togglePesos() {
-  document.getElementById('panelPesos').classList.toggle('hidden');
-  pintarPanelPesos();
+/* ── Panel de categorías ── */
+function togglePanelCats() {
+  const p = document.getElementById('panelCats');
+  p.classList.toggle('hidden');
+  if (!p.classList.contains('hidden')) abrirEditorCategorias();
 }
-function pintarPanelPesos() {
-  const set = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
-  set('pAct', pesos.actividades); set('pAuto', pesos.autoeval);
-  set('pCo', pesos.coeval); set('pFin', pesos.final);
-  const lista = document.getElementById('listaEspeciales');
-  if (lista) lista.innerHTML = pesos.especiales.length
-    ? pesos.especiales.map(e => `<span style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--bord);border-radius:999px;padding:3px 6px 3px 10px;margin:2px 6px 2px 0;background:#fff">★ ${escapar(e.nombre)} · ${Number(e.peso)}%
-        <button class="btn sec" style="padding:0 6px;margin-left:4px" onclick="quitarEspecial('${escapar(e.nombre).replace(/'/g,'&#39;')}')" aria-label="Quitar ${escapar(e.nombre)}">×</button></span>`).join('')
-    : '<p class="muted" style="margin:0 0 6px">Sin actividades especiales.</p>';
-  pintarTotalPesos();
+function abrirEditorCategorias() {
+  edCats = categorias.map(c => ({nombre: c.nombre, peso: c.peso, actividades: c.actividades.slice()}));
+  msgCats('', false);
+  pintarEditorCategorias();
 }
-function leerPesosForm() {
-  const n = id => Number(document.getElementById(id).value);
-  return {actividades: n('pAct'), autoeval: n('pAuto'), coeval: n('pCo'), final: n('pFin')};
+function pintarEditorCategorias() {
+  const cont = document.getElementById('editorCats');
+  cont.innerHTML = edCats.map((c, k) => `
+    <div style="border:1px solid var(--bord);border-radius:10px;padding:10px;margin-bottom:8px">
+      <div class="row" style="margin-bottom:6px">
+        <input type="text" value="${escapar(c.nombre)}" placeholder="Nombre (ej. Talleres)" aria-label="Nombre de la categoría" style="flex:1;min-width:140px" oninput="edCats[${k}].nombre=this.value">
+        <input type="number" value="${c.peso}" min="0" max="100" step="0.1" aria-label="Porcentaje" style="width:100px" oninput="edCats[${k}].peso=Number(this.value);pintarTotalCats()">
+        <span class="muted">%</span>
+        <button class="btn sec" onclick="quitarCategoriaEd(${k})">Quitar categoría</button>
+      </div>
+      <div style="margin-bottom:6px">${c.actividades.map((a, j) => `<span style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--bord);border-radius:999px;padding:3px 6px 3px 10px;margin:2px 6px 2px 0;background:#fff">${escapar(a)}<button class="btn sec" style="padding:0 6px" onclick="quitarActividadEd(${k},${j})" aria-label="Quitar ${escapar(a)}">×</button></span>`).join('') || '<span class="muted">Sin actividades</span>'}</div>
+      <div class="row">
+        <input type="text" id="nuevaEd${k}" placeholder="Nueva actividad" aria-label="Nueva actividad en ${escapar(c.nombre || 'la categoría')}" style="flex:1" onkeydown="if(event.key==='Enter'){event.preventDefault();agregarActividadEd(${k})}">
+        <button class="btn sec" onclick="agregarActividadEd(${k})">Agregar</button>
+      </div>
+    </div>`).join('') || '<p class="muted">Aún no hay categorías. Agrega la primera.</p>';
+  pintarTotalCats();
 }
-function pintarTotalPesos() {
-  const f = leerPesosForm();
-  const total = f.actividades + f.autoeval + f.coeval + f.final
-    + pesos.especiales.reduce((a, e) => a + Number(e.peso), 0);
-  const el = document.getElementById('pTotal');
-  if (!el) return;
+function pintarTotalCats() {
+  const total = edCats.reduce((a, c) => a + (Number(c.peso) || 0), 0);
+  const el = document.getElementById('pTotalCats');
   const ok = Math.abs(total - 100) < 0.05;
   el.textContent = 'Total: ' + (Math.round(total * 10) / 10) + ' / 100' + (ok ? ' ✓' : ' (debe ser 100)');
   el.className = ok ? 'ok' : 'err';
 }
-// Como escribir(), pero devuelve el error del backend en vez de lanzarlo (para mensajes específicos)
-async function escribirPesos(body) {
-  estadoGuardado('guardando', 'Guardando…');
-  const r = await post(body);
-  if (r && r.error) { estadoGuardado('err', 'No se guardó'); return r; }
-  estadoGuardado('ok', 'Guardado ✓');
-  return r;
+function agregarCategoriaEd() { edCats.push({nombre: '', peso: 0, actividades: []}); pintarEditorCategorias(); }
+function quitarCategoriaEd(k) {
+  const c = edCats[k];
+  if (c.actividades.some(activityHasGrades) && !confirm('Quitar la categoría borrará las notas de sus actividades. ¿Continuar?')) return;
+  edCats.splice(k, 1);
+  pintarEditorCategorias();
 }
-function msgPesos(t, err) { const m = document.getElementById('msgPesos'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
-async function guardarPesos() {
-  const f = leerPesosForm();
-  if (Object.values(f).some(v => isNaN(v))) return msgPesos('Completa los cuatro pesos', true);
-  try {
-    const r = await escribirPesos({action:'saveWeights', curso, periodo, pesos: f});
-    if (r && r.error) return msgPesos(ERR_PESOS[r.error] || 'No se guardaron los pesos', true);
-    msgPesos('Pesos guardados', false);
-    await setPeriodo(periodo);
-  } catch (e) { msgPesos('No se guardaron los pesos', true); }
+function agregarActividadEd(k) {
+  const input = document.getElementById('nuevaEd' + k);
+  const nombre = input.value.replace(/\s+/g, ' ').trim();
+  if (!nombre) return;
+  edCats[k].actividades.push(nombre);
+  pintarEditorCategorias();
+  const nuevo = document.getElementById('nuevaEd' + k);
+  if (nuevo) nuevo.focus();
 }
-async function agregarEspecial() {
-  const nombre = document.getElementById('espNombre').value.replace(/\s+/g, ' ').trim();
-  const peso = Number(document.getElementById('espPeso').value);
-  try {
-    const r = await escribirPesos({action:'addSpecial', curso, periodo, nombre, peso});
-    if (r && r.error) return msgPesos(ERR_PESOS[r.error] || 'No se agregó la actividad', true);
-    document.getElementById('espNombre').value = '';
-    document.getElementById('espPeso').value = '';
-    msgPesos('Actividad especial agregada', false);
-    await setPeriodo(periodo);
-  } catch (e) { msgPesos('No se agregó la actividad', true); }
+function quitarActividadEd(k, j) {
+  const a = edCats[k].actividades[j];
+  if (activityHasGrades(a) && !confirm('Quitar "' + a + '" borrará sus notas. ¿Continuar?')) return;
+  edCats[k].actividades.splice(j, 1);
+  pintarEditorCategorias();
 }
-async function quitarEspecial(nombre) {
-  if (!confirm('¿Quitar "' + nombre + '"? Se borrarán sus notas y su peso volverá a Actividades.')) return;
-  try {
-    const r = await escribirPesos({action:'removeSpecial', curso, periodo, nombre});
-    if (r && r.error) return msgPesos('No se pudo quitar la actividad', true);
-    msgPesos('Actividad especial quitada', false);
-    await setPeriodo(periodo);
-  } catch (e) { msgPesos('No se pudo quitar la actividad', true); }
+async function guardarEditorCategorias() {
+  const limpias = edCats.map(c => ({nombre: c.nombre, peso: Number(c.peso), actividades: c.actividades}));
+  const r = await guardarCategorias(limpias);
+  if (r.cancelado) return;
+  if (r.error) return msgCats(r.error, true);
+  abrirEditorCategorias();
+  msgCats('Categorías guardadas', false);
+}
+
+/* ── Cálculo (como planificadoruniversaldocente) ── */
+// Promedio simple de las notas de una categoría (null si no tiene ninguna).
+function promedioCategoria(id, cat) {
+  const reg = notas.mapa[id] || {};
+  const vals = cat.actividades.map(a => reg[a]).filter(v => v !== undefined && v !== '').map(Number);
+  return vals.length ? vals.reduce((x, y) => x + y, 0) / vals.length : null;
+}
+// Definitiva del periodo: promedio de categorías ponderado por su %, sin contar
+// las categorías sin notas (sus porcentajes se reparten entre las demás).
+function promedioNum(id) {
+  let suma = 0, peso = 0;
+  categorias.forEach(cat => {
+    const p = promedioCategoria(id, cat);
+    if (p !== null) { suma += p * cat.peso; peso += cat.peso; }
+  });
+  return peso > 0 ? suma / peso : null;
+}
+function promedio(id) { const p = promedioNum(id); return p === null ? '—' : unDecimal(p); }
+function textoCategoria(id, cat) { const p = promedioCategoria(id, cat); return p === null ? '—' : unDecimal(p); }
+
+// Un decimal SIN aproximar (como en gestionqm): 2.96 → 2.9
+function unDecimal(x) { return (Math.floor(x * 10 + 1e-7) / 10).toFixed(1); }
+
+function renderNotas() {
+  const cont = document.getElementById('tablaNotas');
+  const act = ordenar(activos());
+  if (!act.length) { cont.innerHTML = '<p class="muted" style="padding:14px">Este curso no tiene estudiantes activos.</p>'; return; }
+  if (!categorias.length) {
+    cont.innerHTML = '<p class="muted" style="padding:14px">Este periodo aún no tiene categorías. Créalas con el botón «Categorías».</p>';
+    return;
+  }
+  const gs = grupos();
+  if (!gs.length) {
+    cont.innerHTML = '<p class="muted" style="padding:14px">Agrega actividades a las categorías (botón «Categorías» o el campo de arriba).</p>';
+    return;
+  }
+  const cab1 = gs.map(cat => `<th class="cat-header" colspan="${cat.actividades.length + 1}">${escapar(cat.nombre)} <small>${Number(cat.peso)}%</small></th>`).join('');
+  const cab2 = gs.map(cat => cat.actividades.map(a => `<th class="act">${escapar(a)}</th>`).join('') + '<th class="calc-cell">Prom.</th>').join('');
+  const filas = act.map((e, r) => {
+    let c = 0, celdas = '';
+    gs.forEach((cat) => {
+      const k = categorias.indexOf(cat);
+      cat.actividades.forEach(a => {
+        const v = (notas.mapa[e.id] || {})[a];
+        const vTxt = v === undefined || v === '' ? '' : Number(v).toFixed(1);
+        const baja = v !== undefined && v !== '' && Number(v) < 3;
+        celdas += `<td class="nota ${baja ? 'baja' : ''}"><input type="number" min="0" max="5" step="0.1" value="${vTxt}"
+          data-r="${r}" data-c="${c}" data-id="${e.id}" data-a="${escapar(a)}"
+          onkeydown="teclaNota(event,${r},${c})" onchange="guardarNota(this)" aria-label="${escapar(e.nombre)} · ${escapar(a)}"></td>`;
+        c++;
+      });
+      celdas += `<td class="calc-cell" id="cavg-${e.id}-${k}">${textoCategoria(e.id, cat)}</td>`;
+    });
+    return `<tr><td class="sticky" title="${escapar(e.nombre)}">${escapar(e.nombre)}</td>${celdas}<td class="prom" id="prom-${e.id}">${promedio(e.id)}</td></tr>`;
+  }).join('');
+  cont.innerHTML = statsNotasHtml() + `<div class="tabla-wrap"><table>
+    <thead><tr><th class="sticky" rowspan="2">Estudiante</th>${cab1}<th rowspan="2">Definitiva</th></tr>
+    <tr>${cab2}</tr></thead><tbody>${filas}</tbody></table></div>`;
 }
 function statsNotasHtml() {
   const proms = activos().map(e => promedioNum(e.id)).filter(x => x !== null);
@@ -689,6 +737,16 @@ function teclaNota(ev, r, c) {
   const destino = celdaNota(nr, nc);
   if (destino) { destino.focus(); destino.select(); }
 }
+function refrescarFila(id) {
+  const el = document.getElementById('prom-' + id);
+  if (el) el.textContent = promedio(id);
+  categorias.forEach((cat, k) => {
+    const c = document.getElementById(`cavg-${id}-${k}`);
+    if (c) c.textContent = textoCategoria(id, cat);
+  });
+  const st = document.getElementById('statsNotas');
+  if (st) st.outerHTML = statsNotasHtml();
+}
 async function guardarNota(input) {
   const valor = input.value;
   const id = input.dataset.id, actividad = input.dataset.a;
@@ -701,13 +759,11 @@ async function guardarNota(input) {
     await escribir({action:'saveGrade', curso, periodo, estudianteId: id, actividad, valor: n});
     input.value = (Math.floor(n * 10 + 1e-7) / 10).toFixed(1);
     input.parentElement.classList.toggle('baja', n < 3);
-    const el = document.getElementById('prom-' + id);
-    if (el) el.textContent = promedio(id);
-    const st = document.getElementById('statsNotas');
-    if (st) st.outerHTML = statsNotasHtml();
+    refrescarFila(id);
   } catch (e) {
     if (anterior !== undefined) { notas.mapa[id][actividad] = anterior; input.value = Number(anterior).toFixed(1); }
     else { delete notas.mapa[id][actividad]; input.value = ''; }
+    refrescarFila(id);
   }
 }
 

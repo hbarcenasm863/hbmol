@@ -21,8 +21,8 @@ const HOJAS = {
   Estudiantes:  ['ID', 'Curso', 'Nombre', 'Código', 'Activo'],
   Asistencia:   ['Curso', 'Fecha', 'EstudianteID', 'Estado'],
   Notas:        ['Curso', 'Periodo', 'EstudianteID', 'Actividad', 'Valor'],
-  Pesos:        ['Curso', 'Periodo', 'Actividades', 'Autoevaluación', 'Coevaluación', 'Final'],
-  Especiales:   ['Curso', 'Periodo', 'Nombre', 'Peso'],
+  Categorias:   ['Curso', 'Periodo', 'Nombre', 'Peso'],
+  Actividades:  ['Curso', 'Periodo', 'Categoria', 'Actividad'],
   Log:          ['Fecha', 'Acción', 'Curso', 'Detalle']
 };
 const ESTADOS_ASISTENCIA = ['P', 'A', 'E', 'J'];  // presente, ausente, excusa, justificada
@@ -283,104 +283,111 @@ function getAttendanceCurso(curso) {
     .map(function (f) { return { fecha: fechaTexto_(f[1]), estudianteId: f[2], estado: f[3] }; });
 }
 
-// ═══ PESOS DE EVALUACIÓN ═══════════════════════════════════
-// Por curso y periodo: actividades, autoevaluación, coevaluación y final suman
-// 100 junto con las actividades especiales. Las notas de estos componentes se
-// guardan en la hoja Notas con nombres reservados (prefijo §) para no chocar con
-// nombres que escribe el docente.
-const PESO_DEFAULT = { actividades: 60, autoeval: 5, coeval: 5, final: 30 };
-const CLAVE_AUTOEVAL = '§autoeval', CLAVE_COEVAL = '§coeval', CLAVE_FINAL = '§final';
-const PREFIJO_ESPECIAL = '§esp:';
+// ═══ CATEGORÍAS Y ACTIVIDADES ═════════════════════════════
+// Como en planificadoruniversaldocente: cada periodo tiene categorías con un
+// porcentaje (suman 100). Cada categoría agrupa actividades y cada actividad
+// recibe una nota por estudiante. La nota de una categoría es el promedio simple
+// de sus notas; la del periodo es el promedio de las categorías ponderado por su
+// porcentaje, sin contar las categorías que aún no tienen notas (eso se calcula
+// en la interfaz).
 
-function getSpecials(curso, periodo) {
-  return filas_('Especiales')
+function limpiarTexto_(v) {
+  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+}
+
+function getCategorias(curso, periodo) {
+  const cats = filas_('Categorias')
     .filter(function (f) { return f[0] === curso && String(f[1]) === String(periodo); })
-    .map(function (f) { return { nombre: String(f[2]), peso: Number(f[3]) }; });
+    .map(function (f) { return { nombre: String(f[2]), peso: Number(f[3]), actividades: [] }; });
+  const porNombre = {};
+  cats.forEach(function (c) { porNombre[c.nombre] = c; });
+  filas_('Actividades')
+    .filter(function (f) { return f[0] === curso && String(f[1]) === String(periodo); })
+    .forEach(function (f) {
+      const c = porNombre[String(f[2])];
+      if (c) c.actividades.push(String(f[3]));
+    });
+  return cats;
 }
 
-function getWeights(curso, periodo) {
-  const f = filas_('Pesos').find(function (x) { return x[0] === curso && String(x[1]) === String(periodo); });
-  const base = f
-    ? { actividades: Number(f[2]), autoeval: Number(f[3]), coeval: Number(f[4]), final: Number(f[5]) }
-    : Object.assign({}, PESO_DEFAULT);
-  return Object.assign(base, { especiales: getSpecials(curso, periodo) });
-}
-
-function sumaPesos_(w) {
-  const esp = w.especiales.reduce(function (s, e) { return s + e.peso; }, 0);
-  return Math.round((w.actividades + w.autoeval + w.coeval + w.final + esp) * 10) / 10;
-}
-
-function guardarPesosBase_(curso, periodo, base) {
-  const sh = libro_().getSheetByName('Pesos');
-  const datos = sh.getDataRange().getValues();
-  for (let i = 1; i < datos.length; i++) {
-    if (datos[i][0] === curso && String(datos[i][1]) === String(periodo)) {
-      sh.getRange(i + 1, 3, 1, 4).setValues([[base.actividades, base.autoeval, base.coeval, base.final]]);
-      return;
+// Valida y reemplaza todas las categorías de un periodo. Si una actividad deja de
+// existir, se borran sus notas (como en planificadoruniversaldocente al borrar).
+function saveCategorias(curso, periodo, cats) {
+  if (!Array.isArray(cats)) return { error: 'categorias_invalidas' };
+  const nombresCat = {}, nombresAct = {};
+  const limpias = [];
+  let total = 0;
+  for (let i = 0; i < cats.length; i++) {
+    const c = cats[i] || {};
+    const nombre = limpiarTexto_(c.nombre);
+    const peso = Number(c.peso);
+    if (!nombre) return { error: 'nombre_vacio' };
+    if (isNaN(peso) || peso < 0 || peso > 100) return { error: 'peso_invalido' };
+    const kc = nombre.toLowerCase();
+    if (nombresCat[kc]) return { error: 'categoria_repetida' };
+    nombresCat[kc] = true;
+    const acts = [];
+    const lista = Array.isArray(c.actividades) ? c.actividades : [];
+    for (let j = 0; j < lista.length; j++) {
+      const a = limpiarTexto_(lista[j]);
+      if (!a) continue;
+      const ka = a.toLowerCase();
+      if (nombresAct[ka]) return { error: 'actividad_repetida' };
+      nombresAct[ka] = true;
+      acts.push(a);
     }
+    total += peso;
+    limpias.push({ nombre: nombre, peso: peso, actividades: acts });
   }
-  sh.appendRow([curso, periodo, base.actividades, base.autoeval, base.coeval, base.final]);
+  if (Math.abs(total - 100) > 0.05) return { error: 'suma_no_100', total: Math.round(total * 10) / 10 };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const anteriores = getCategorias(curso, periodo).reduce(function (acc, c) { return acc.concat(c.actividades); }, []);
+    const nuevas = {};
+    Object.keys(nombresAct).forEach(function (k) { nuevas[k] = true; });
+    const quitadas = {};
+    anteriores.forEach(function (a) { if (!nuevas[a.toLowerCase()]) quitadas[a] = true; });
+
+    borrarFilasPeriodo_('Categorias', curso, periodo);
+    borrarFilasPeriodo_('Actividades', curso, periodo);
+    const hc = libro_().getSheetByName('Categorias');
+    const ha = libro_().getSheetByName('Actividades');
+    limpias.forEach(function (c) {
+      hc.appendRow([curso, periodo, c.nombre, c.peso]);
+      c.actividades.forEach(function (a) { ha.appendRow([curso, periodo, c.nombre, a]); });
+    });
+
+    let borradas = 0;
+    const hn = libro_().getSheetByName('Notas');
+    const notas = hn.getDataRange().getValues();
+    for (let i = notas.length - 1; i >= 1; i--) {
+      if (notas[i][0] === curso && String(notas[i][1]) === String(periodo) && quitadas[String(notas[i][3])]) {
+        hn.deleteRow(i + 1);
+        borradas++;
+      }
+    }
+    registrar_('categorias_guardadas', curso, 'periodo ' + periodo + ' · notas borradas: ' + borradas);
+    return { ok: true, notasBorradas: borradas };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
-// Guarda los pesos base. Con las especiales existentes, el total debe quedar en 100.
-function saveWeights(curso, periodo, w) {
-  const base = {
-    actividades: Number(w.actividades), autoeval: Number(w.autoeval),
-    coeval: Number(w.coeval), final: Number(w.final)
-  };
-  const valores = [base.actividades, base.autoeval, base.coeval, base.final];
-  if (valores.some(function (v) { return isNaN(v) || v < 0 || v > 100; })) return { error: 'peso_invalido' };
-  const total = sumaPesos_(Object.assign({ especiales: getSpecials(curso, periodo) }, base));
-  if (Math.abs(total - 100) > 0.05) return { error: 'suma_no_100', total: total };
-  guardarPesosBase_(curso, periodo, base);
-  registrar_('pesos', curso, 'periodo ' + periodo);
-  return { ok: true };
-}
-
-// Agrega una actividad especial. Su peso sale primero de actividades y luego del final.
-function addSpecial(curso, periodo, nombre, peso) {
-  const n = String(nombre || '').replace(/\s+/g, ' ').trim();
-  const p = Number(peso);
-  if (!n) return { error: 'nombre_vacio' };
-  if (isNaN(p) || p <= 0 || p > 100) return { error: 'peso_invalido' };
-  const w = getWeights(curso, periodo);
-  if (w.especiales.some(function (e) { return e.nombre.toLowerCase() === n.toLowerCase(); })) return { error: 'nombre_repetido' };
-  let resto = p;
-  const desdeAct = Math.min(resto, w.actividades); w.actividades = Math.round((w.actividades - desdeAct) * 10) / 10; resto -= desdeAct;
-  const desdeFin = Math.min(resto, w.final);       w.final = Math.round((w.final - desdeFin) * 10) / 10;     resto -= desdeFin;
-  if (resto > 0.05) return { error: 'peso_excede_total' };
-  libro_().getSheetByName('Especiales').appendRow([curso, periodo, n, p]);
-  guardarPesosBase_(curso, periodo, { actividades: w.actividades, autoeval: w.autoeval, coeval: w.coeval, final: w.final });
-  registrar_('especial_agregada', curso, n + ' (' + p + '%)');
-  return { ok: true };
-}
-
-// Quita una especial, borra sus notas y devuelve su peso a actividades.
-function removeSpecial(curso, periodo, nombre) {
-  const sh = libro_().getSheetByName('Especiales');
+// Borra las filas de un curso y periodo en una hoja (de abajo hacia arriba).
+function borrarFilasPeriodo_(hoja, curso, periodo) {
+  const sh = libro_().getSheetByName(hoja);
   const datos = sh.getDataRange().getValues();
-  let peso = null;
   for (let i = datos.length - 1; i >= 1; i--) {
-    if (datos[i][0] === curso && String(datos[i][1]) === String(periodo) && datos[i][2] === nombre) {
-      peso = Number(datos[i][3]);
-      sh.deleteRow(i + 1);
-      break;
-    }
+    if (datos[i][0] === curso && String(datos[i][1]) === String(periodo)) sh.deleteRow(i + 1);
   }
-  if (peso === null) return { error: 'no_encontrado' };
-  const nh = libro_().getSheetByName('Notas');
-  const notas = nh.getDataRange().getValues();
-  for (let i = notas.length - 1; i >= 1; i--) {
-    if (notas[i][0] === curso && String(notas[i][1]) === String(periodo) && notas[i][3] === PREFIJO_ESPECIAL + nombre) {
-      nh.deleteRow(i + 1);
-    }
-  }
-  const w = getWeights(curso, periodo);
-  w.actividades = Math.round((w.actividades + peso) * 10) / 10;
-  guardarPesosBase_(curso, periodo, { actividades: w.actividades, autoeval: w.autoeval, coeval: w.coeval, final: w.final });
-  registrar_('especial_eliminada', curso, nombre);
-  return { ok: true };
+}
+
+function existeActividad_(curso, periodo, actividad) {
+  return filas_('Actividades').some(function (f) {
+    return f[0] === curso && String(f[1]) === String(periodo) && String(f[3]) === actividad;
+  });
 }
 
 // Notas de un curso y periodo: una fila por estudiante y actividad.
@@ -409,6 +416,7 @@ function markAttendance(curso, fecha, estudianteId, estado) {
 function saveGrade(curso, periodo, estudianteId, actividad, valor) {
   const v = Number(valor);
   if (isNaN(v) || v < 0 || v > 5) return { error: 'valor_invalido' };
+  if (!existeActividad_(curso, periodo, String(actividad))) return { error: 'actividad_no_existe' };
   const vDecimal = Math.floor(v * 10 + 1e-7) / 10;
   const sh = libro_().getSheetByName('Notas');
   const datos = sh.getDataRange().getValues();
@@ -442,10 +450,8 @@ function doPost(e) {
       case 'getAttendance':    return responder_(getAttendance(body.curso, body.fecha));
       case 'getAttendanceCurso': return responder_(getAttendanceCurso(body.curso));
       case 'getGrades':        return responder_(getGrades(body.curso, body.periodo));
-      case 'getWeights':       return responder_(getWeights(body.curso, body.periodo));
-      case 'saveWeights':      return responder_(saveWeights(body.curso, body.periodo, body.pesos || {}));
-      case 'addSpecial':       return responder_(addSpecial(body.curso, body.periodo, body.nombre, body.peso));
-      case 'removeSpecial':    return responder_(removeSpecial(body.curso, body.periodo, body.nombre));
+      case 'getCategorias':    return responder_(getCategorias(body.curso, body.periodo));
+      case 'saveCategorias':   return responder_(saveCategorias(body.curso, body.periodo, body.categorias));
       case 'addStudent':       return responder_(addStudent(body.curso, body.nombre));
       case 'previewImport':    return responder_(previewImport(body.curso, body.texto));
       case 'importStudents':   return responder_(importStudents(body.curso, body.nombres));

@@ -34,6 +34,8 @@ afirmar('asistencia: una sola marca tras reemplazar', at.length === 1 && at[0].e
 const malo = resp(run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',curso:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'X',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('estado inválido se rechaza', malo.error === 'estado_invalido', malo);
 
+// Categorías del periodo 1 (las notas solo se aceptan en actividades que existen)
+run(`saveCategorias('1004', '1', [{nombre:'Talleres', peso:100, actividades:['Taller 1']}])`);
 // Notas: truncado a un decimal sin aproximar, y rango
 run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',curso:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'Taller 1',valor:'4.67',pwd:'clave-prueba'})}})`);
 run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',curso:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'Taller 1',valor:'3.2',pwd:'clave-prueba'})}})`);
@@ -76,31 +78,34 @@ afirmar('getGrades devuelve las notas del periodo', notasCurso.length >= 1 && no
 afirmar('códigos guardados como texto (formato @)', libros[libroId].hojas['Estudiantes'].datos.length > 1);
 
 
-// ── Pesos de evaluación ──
-const w0 = run(`getWeights('1004', '1')`);
-afirmar('pesos por defecto 60/5/5/30 sin especiales', w0.actividades === 60 && w0.autoeval === 5 && w0.coeval === 5 && w0.final === 30 && w0.especiales.length === 0, w0);
-const malaSuma = run(`saveWeights('1004', '1', {actividades:60, autoeval:5, coeval:5, final:25})`);
-afirmar('pesos que no suman 100 se rechazan', malaSuma.error === 'suma_no_100', malaSuma);
-const buenaSuma = run(`saveWeights('1004', '1', {actividades:60, autoeval:5, coeval:5, final:30})`);
-afirmar('pesos que suman 100 se guardan', buenaSuma.ok === true);
-run(`addSpecial('1004', '1', 'Examen', 20)`);
-const w1 = run(`getWeights('1004', '1')`);
-afirmar('especial de 20% sale de actividades (60→40)', w1.actividades === 40 && w1.final === 30 && sumaPesos(w1) === 100, w1);
-run(`addSpecial('1004', '1', 'Proyecto', 50)`);
-const w2 = run(`getWeights('1004', '1')`);
-afirmar('especial de 50% toma 40 de actividades y 10 del final', w2.actividades === 0 && w2.final === 20 && sumaPesos(w2) === 100, w2);
-const repetida = run(`addSpecial('1004', '1', 'examen', 5)`);
-afirmar('especial con nombre repetido se rechaza', repetida.error === 'nombre_repetido', repetida);
-const excede = run(`addSpecial('1004', '1', 'Otra', 90)`);
-afirmar('especial que excede el 100% se rechaza', excede.error === 'peso_excede_total', excede);
-// Nota reservada y nota de especial
-run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',curso:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'§esp:Examen',valor:4.5,pwd:'clave-prueba'})}})`);
-run(`removeSpecial('1004', '1', 'Proyecto')`);
-const w3 = run(`getWeights('1004', '1')`);
-afirmar('quitar especial devuelve su peso a actividades (0→50)', w3.actividades === 50 && sumaPesos(w3) === 100 && w3.especiales.length === 1, w3);
-const notasEsp = libros[libroId].hojas['Notas'].datos.filter(f => f[3] === '§esp:Proyecto');
-afirmar('quitar especial borra sus notas', notasEsp.length === 0);
-function sumaPesos(w) { return w.actividades + w.autoeval + w.coeval + w.final + w.especiales.reduce((a, e) => a + e.peso, 0); }
+// ── Categorías y actividades (como planificadoruniversaldocente) ──
+afirmar('periodo sin categorías devuelve lista vacía', run(`getCategorias('1004', '3')`).length === 0);
+const sinCien = run(`saveCategorias('1004', '1', [{nombre:'Talleres', peso:60, actividades:['Taller 1']}, {nombre:'Examen', peso:35, actividades:['Examen final']}])`);
+afirmar('categorías que no suman 100 se rechazan', sinCien.error === 'suma_no_100', sinCien);
+const catRepetida = run(`saveCategorias('1004', '1', [{nombre:'Talleres', peso:50, actividades:['Taller 1']}, {nombre:' talleres ', peso:50, actividades:[]}])`);
+afirmar('categoría con nombre repetido se rechaza', catRepetida.error === 'categoria_repetida', catRepetida);
+const actRepetida = run(`saveCategorias('1004', '1', [{nombre:'Talleres', peso:50, actividades:['Taller 1']}, {nombre:'Quices', peso:50, actividades:['taller 1']}])`);
+afirmar('actividad repetida en otra categoría se rechaza', actRepetida.error === 'actividad_repetida', actRepetida);
+const buenas = run(`saveCategorias('1004', '1', [
+  {nombre:'Talleres', peso:40, actividades:['Taller 1', 'Taller 2']},
+  {nombre:'Quices', peso:20, actividades:['Quiz 1']},
+  {nombre:'Examen', peso:40, actividades:['Examen final']}])`);
+afirmar('categorías que suman 100 se guardan', buenas.ok === true, buenas);
+const cats1 = run(`getCategorias('1004', '1')`);
+afirmar('getCategorias devuelve categorías con sus actividades', cats1.length === 3 && cats1[0].actividades.join('|') === 'Taller 1|Taller 2' && cats1[2].peso === 40, cats1);
+const actInexistente = resp(run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',curso:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'Inventada',valor:4,pwd:'clave-prueba'})}}).getContent()`));
+afirmar('nota de actividad que no existe en el periodo se rechaza', actInexistente.error === 'actividad_no_existe', actInexistente);
+run(`saveGrade('1004', '1', '${idAna}', 'Quiz 1', 3.5)`);
+run(`saveGrade('1004', '1', '${idAna}', 'Examen final', 4)`);
+const quitarQuiz = run(`saveCategorias('1004', '1', [
+  {nombre:'Talleres', peso:40, actividades:['Taller 1', 'Taller 2']},
+  {nombre:'Examen', peso:60, actividades:['Examen final']}])`);
+afirmar('quitar una actividad borra sus notas y deja las demás', quitarQuiz.ok === true && quitarQuiz.notasBorradas === 1, quitarQuiz);
+const notasQuiz = libros[libroId].hojas['Notas'].datos.filter(f => f[3] === 'Quiz 1');
+const notasExamen = libros[libroId].hojas['Notas'].datos.filter(f => f[3] === 'Examen final');
+afirmar('la nota de Quiz 1 se borró', notasQuiz.length === 0);
+afirmar('la nota de Examen final se conserva', notasExamen.length >= 1);
+afirmar('las categorías de otro periodo no se tocan', run(`getCategorias('1004', '2')`).length === 0);
 
 // Límite de intentos: 10 fallos bloquean; ni la clave correcta entra durante el bloqueo
 const fallidos = [];

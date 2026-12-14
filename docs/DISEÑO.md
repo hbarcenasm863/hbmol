@@ -14,8 +14,8 @@ hay que hacerlo dos veces, y las dos listas pueden dejar de coincidir.
 | `Estudiantes` | ID, Curso, Nombre, Código, Activo | **Lista única.** Asistencia y notas usan el mismo ID. |
 | `Asistencia` | Curso, Fecha, EstudianteID, Estado | Una fila por marca. |
 | `Notas` | Curso, Periodo, EstudianteID, Actividad, Valor | Valores a un decimal, sin aproximar. |
-| `Pesos` | Curso, Periodo, Actividades, Autoevaluación, Coevaluación, Final | Pesos por curso y periodo. |
-| `Especiales` | Curso, Periodo, Nombre, Peso | Actividades especiales. |
+| `Categorias` | Curso, Periodo, Nombre, Peso | Categorías de un periodo; sus porcentajes suman 100 (como en planificadoruniversaldocente). |
+| `Actividades` | Curso, Periodo, Categoria, Actividad | Actividades de cada categoría. Cada actividad recibe una nota por estudiante. |
 | `Log` | Fecha, Acción, Curso, Detalle | Auditoría de escrituras. |
 
 Cambios frente a los libros actuales:
