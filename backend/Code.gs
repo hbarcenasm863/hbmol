@@ -49,6 +49,7 @@ function libro_() {
     } finally { lock.releaseLock(); }
   }
   _libro = SpreadsheetApp.openById(id);
+  asegurarHojas_(_libro);  // añade hojas nuevas (p. ej. Categorias) a libros de años anteriores
   return _libro;
 }
 
