@@ -89,6 +89,13 @@ td.nota.baja input{color:var(--err);font-weight:700}
 td.prom{text-align:center;font-weight:700;color:var(--navy);padding:0 10px;min-width:70px}
 th.act{min-width:110px}
 
+/* ── Estadísticas del curso (notas) ── */
+.stats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.stat{background:#fff;border:1px solid var(--bord);border-radius:12px;padding:8px 14px;min-width:96px;text-align:center}
+.stat b{display:block;font-size:1.3rem;font-variant-numeric:tabular-nums;color:var(--navy)}
+.stat span{font-size:.72rem;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.stat b.ok{color:var(--ok)} .stat b.warn{color:var(--warn)} .stat b.err{color:var(--err)}
+
 /* ── Estudiantes ── */
 .codigo{font-family:ui-monospace,Consolas,monospace;letter-spacing:.12em;background:#f1f5f9;border-radius:6px;padding:3px 8px}
 .fila-e{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--bord)}
@@ -505,11 +512,30 @@ function renderNotas() {
     }).join('');
     return `<tr><td class="sticky" title="${escapar(e.nombre)}">${escapar(e.nombre)}</td>${celdas}<td class="prom" id="prom-${e.id}">${promedio(e.id)}</td></tr>`;
   }).join('');
-  cont.innerHTML = `<table><thead><tr><th class="sticky">Estudiante</th>${cab}<th>Promedio</th></tr></thead><tbody>${filas}</tbody></table>`;
+  cont.innerHTML = statsNotasHtml() + `<div class="tabla-wrap"><table><thead><tr><th class="sticky">Estudiante</th>${cab}<th>Promedio</th></tr></thead><tbody>${filas}</tbody></table></div>`;
 }
-function promedio(id) {
+// Un decimal SIN aproximar (como en gestionqm): 2.96 → 2.9
+function unDecimal(x) { return (Math.floor(x * 10 + 1e-7) / 10).toFixed(1); }
+function promedioNum(id) {
   const vals = notas.actividades.map(a => (notas.mapa[id] || {})[a]).filter(v => v !== undefined && v !== '').map(Number);
-  return vals.length ? (vals.reduce((x, y) => x + y, 0) / vals.length).toFixed(1) : '—';
+  return vals.length ? vals.reduce((x, y) => x + y, 0) / vals.length : null;
+}
+function promedio(id) { const p = promedioNum(id); return p === null ? '—' : unDecimal(p); }
+function statsNotasHtml() {
+  const proms = activos().map(e => promedioNum(e.id)).filter(x => x !== null);
+  if (!proms.length) return '<div class="stats" id="statsNotas"></div>';
+  const media = proms.reduce((a, b) => a + b, 0) / proms.length;
+  const aprobando = proms.filter(x => x >= 3).length;
+  const enRiesgo = proms.length - aprobando;
+  const hi = Math.max(...proms), lo = Math.min(...proms);
+  const clase = x => x >= 4 ? 'ok' : x >= 3 ? 'warn' : 'err';
+  return `<div class="stats" id="statsNotas">
+    <div class="stat"><b class="${clase(media)}">${unDecimal(media)}</b><span>Promedio</span></div>
+    <div class="stat"><b class="ok">${aprobando}</b><span>Aprobando</span></div>
+    <div class="stat"><b class="err">${enRiesgo}</b><span>En riesgo</span></div>
+    <div class="stat"><b class="${clase(hi)}">${unDecimal(hi)}</b><span>Máx</span></div>
+    <div class="stat"><b class="${clase(lo)}">${unDecimal(lo)}</b><span>Mín</span></div>
+  </div>`;
 }
 function teclaNota(ev, r, c) {
   const total = activos().length - 1;
@@ -541,6 +567,8 @@ async function guardarNota(input) {
     input.parentElement.classList.toggle('baja', n < 3);
     const el = document.getElementById('prom-' + id);
     if (el) el.textContent = promedio(id);
+    const st = document.getElementById('statsNotas');
+    if (st) st.outerHTML = statsNotasHtml();
   } catch (e) {
     if (anterior !== undefined) { notas.mapa[id][actividad] = anterior; input.value = Number(anterior).toFixed(1); }
     else { delete notas.mapa[id][actividad]; input.value = ''; }
