@@ -7,8 +7,8 @@ function afirmar(nombre, cond, extra) {
 const resp = s => JSON.parse(s);
 
 // Autenticación
-afirmar('sin clave responde auth', run(`doGet({parameter:{action:'getStudents',curso:'1004'}}).getContent()`) === '{"error":"auth"}');
-afirmar('clave incorrecta responde auth', run(`doGet({parameter:{action:'getStudents',curso:'1004',pwd:'mal'}}).getContent()`).includes('auth'));
+afirmar('sin clave responde auth', run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004'})}}).getContent()`) === '{"error":"auth"}');
+afirmar('clave incorrecta responde auth', run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'mal'})}}).getContent()`).includes('auth'));
 
 // Alta de estudiantes (crea el libro del año 2027 desde la plantilla)
 const a1 = resp(run(`doPost({postData:{contents:JSON.stringify({action:'addStudent',curso:'1004',nombre:'  Ana  Pérez ',codigo:'A1',pwd:'clave-prueba'})}}).getContent()`));
@@ -20,7 +20,7 @@ afirmar('el libro del año no es la plantilla', libroId !== 'plantilla');
 afirmar('la plantilla no se modificó', libros['plantilla'].hojas['Estudiantes'].datos.length === 0);
 
 // Lectura de estudiantes
-const est = resp(run(`doGet({parameter:{action:'getStudents',curso:'1004',pwd:'clave-prueba'}}).getContent()`));
+const est = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('getStudents lista 1 estudiante activo', est.length === 1 && est[0].activo === true, est);
 
 // Nombre sin espacios dobles en la hoja (cleanName no está; se guarda tal cual, solo recortado)
@@ -29,7 +29,7 @@ afirmar('nombre se recorta y colapsa espacios', est[0].nombre === 'Ana Pérez', 
 // Asistencia: alta, reemplazo y estado inválido
 run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',curso:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'P',pwd:'clave-prueba'})}})`);
 run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',curso:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'A',pwd:'clave-prueba'})}})`);
-const at = resp(run(`doGet({parameter:{action:'getAttendance',curso:'1004',fecha:'2027-02-10',pwd:'clave-prueba'}}).getContent()`));
+const at = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendance',curso:'1004',fecha:'2027-02-10',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('asistencia: una sola marca tras reemplazar', at.length === 1 && at[0].estado === 'A', at);
 const malo = resp(run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',curso:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'X',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('estado inválido se rechaza', malo.error === 'estado_invalido', malo);
@@ -45,7 +45,7 @@ afirmar('nota fuera de rango se rechaza', fuera.error === 'valor_invalido', fuer
 
 // Inactivar y reactivar (no se borra)
 resp(run(`doPost({postData:{contents:JSON.stringify({action:'setStudentActive',id:'${idAna}',activo:false,pwd:'clave-prueba'})}}).getContent()`));
-const est2 = resp(run(`doGet({parameter:{action:'getStudents',curso:'1004',pwd:'clave-prueba'}}).getContent()`));
+const est2 = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('inactivar conserva el registro', est2.length === 1 && est2[0].activo === false, est2);
 
 // Un año anterior no se toca: un libro 2026 existente sigue igual
@@ -62,6 +62,18 @@ const codigosGrandes = libros[libroId].hojas['Estudiantes'].datos.slice(1).map(f
 afirmar('400 códigos generados sin repetir', cargaMuchos.agregados === 400 && new Set(codigosGrandes).size === codigosGrandes.length, cargaMuchos.agregados);
 const vista = ctx.previewImport('1006', 'Nombre Uno\nNombre Uno\n\tNombre Dos\tX');
 afirmar('vista previa detecta repetidos en la lista pegada', vista.repetidosEnLista.length === 1 && vista.nuevos.length === 2, vista);
+
+
+// Límite de intentos: 10 fallos bloquean; ni la clave correcta entra durante el bloqueo
+const fallidos = [];
+for (let i = 0; i < 9; i++) fallidos.push(run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'mal'})}}).getContent()`));
+afirmar('9 fallos siguen respondiendo auth', fallidos.every(r => r.includes('"auth"')));
+const decimo = run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'mal'})}}).getContent()`);
+afirmar('el 10.º fallo bloquea', decimo.includes('demasiados_intentos'), decimo);
+const bloqueada = run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'clave-prueba'})}}).getContent()`);
+afirmar('con bloqueo activo, ni la clave correcta entra', bloqueada.includes('demasiados_intentos'), bloqueada);
+const doGetRes = run(`doGet({parameter:{}}).getContent()`);
+afirmar('doGet ya no devuelve datos (solo estado)', !doGetRes.includes('nombre') && doGetRes.includes('HBMol'), doGetRes);
 
 console.log(fallos ? `\n${fallos} prueba(s) fallaron` : '\nTodas las pruebas pasaron');
 process.exit(fallos ? 1 : 0);

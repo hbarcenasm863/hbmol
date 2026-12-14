@@ -147,10 +147,8 @@ let pestana = 'asistencia';
 
 /* ═══ RED ═══ */
 async function api(params) {
-  // GET para lecturas
-  const url = API_URL + '?' + new URLSearchParams(Object.assign({}, params, { pwd: PWD }));
-  const r = await fetch(url, { redirect: 'follow' });
-  return r.json();
+  // Lecturas también por POST: la contraseña no queda en la URL ni en los registros.
+  return post(params);
 }
 async function post(body) {
   // POST como text/plain: evita la pre-verificación CORS de Apps Script
@@ -174,6 +172,7 @@ async function entrar() {
   try {
     const r = await api({ action: 'getStudents', curso: CURSOS[0] });
     if (r.error === 'auth') { msg.textContent = 'Contraseña incorrecta'; msg.className = 'msg err'; PWD = ''; return; }
+    if (r.error === 'demasiados_intentos') { msg.textContent = 'Demasiados intentos. Espera 15 minutos.'; msg.className = 'msg err'; PWD = ''; return; }
     sessionStorage.setItem('hbmol_pwd', PWD);
     iniciarApp();
   } catch (e) {

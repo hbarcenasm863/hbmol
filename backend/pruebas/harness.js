@@ -3,6 +3,10 @@ const fs = require('fs');
 const vm = require('vm');
 const libros = {};         // id -> { hojas: { nombre: [[...], ...] } }
 const props = {};
+const cacheCompartida = (() => {
+  const m = {};
+  return { get: k => (k in m ? m[k] : null), put: (k, v) => { m[k] = String(v); }, remove: k => { delete m[k]; } };
+})();
 let nuevoId = 0;
 function Hoja(datos) {
   const h = {
@@ -40,6 +44,7 @@ const context = {
     getProperty: k => props[k] || null,
     setProperty: (k, v) => { props[k] = v; }
   }) },
+  CacheService: { getScriptCache: () => cacheCompartida },
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
   SpreadsheetApp: { openById: id => Libro(id) },
   DriveApp: { getFileById: id => ({

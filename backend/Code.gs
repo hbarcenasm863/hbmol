@@ -100,9 +100,29 @@ function responder_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+// Límite de intentos: 10 fallos en 10 min bloquean el acceso por 15 min.
+// Apps Script no expone la IP, así que el límite es global para la app; con un
+// solo docente es suficiente. Devuelve 'ok', 'auth' o 'demasiados_intentos'.
+const MAX_FALLOS = 10;
+const VENTANA_FALLOS_S = 600;
+const BLOQUEO_S = 900;
+
 function autenticado_(pwd) {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('auth_bloqueo')) return 'demasiados_intentos';
   const clave = PropertiesService.getScriptProperties().getProperty('PASSWORD');
-  return !!clave && pwd === clave;   // nunca se acepta una clave vacía
+  if (!!clave && pwd === clave) {          // nunca se acepta una clave vacía
+    cache.remove('auth_fallos');
+    return 'ok';
+  }
+  const fallos = Number(cache.get('auth_fallos') || 0) + 1;
+  if (fallos >= MAX_FALLOS) {
+    cache.put('auth_bloqueo', '1', BLOQUEO_S);
+    cache.remove('auth_fallos');
+    return 'demasiados_intentos';
+  }
+  cache.put('auth_fallos', String(fallos), VENTANA_FALLOS_S);
+  return 'auth';
 }
 
 // ═══ OPERACIONES ═════════════════════════════════════════════
@@ -280,24 +300,21 @@ function saveGrade(curso, periodo, estudianteId, actividad, valor) {
 
 // ═══ ROUTER ══════════════════════════════════════════════════
 
+// Lecturas y escrituras van por POST: la contraseña viaja en el cuerpo, no en la URL.
+// doGet solo responde para comprobar que la Web App está activa.
 function doGet(e) {
-  const p = e.parameter || {};
-  if (!autenticado_(p.pwd)) return responder_({ error: 'auth' });
-  try {
-    if (p.action === 'getStudents')   return responder_(getStudents(p.curso));
-    if (p.action === 'getAttendance') return responder_(getAttendance(p.curso, p.fecha));
-    return responder_({ error: 'accion_desconocida' });
-  } catch (err) {
-    return responder_({ error: 'servidor', detalle: String(err) });
-  }
+  return responder_({ ok: true, app: 'HBMol' });
 }
 
 function doPost(e) {
   let body = {};
   try { body = JSON.parse(e.postData.contents || '{}'); } catch (err) { return responder_({ error: 'json' }); }
-  if (!autenticado_(body.pwd)) return responder_({ error: 'auth' });
+  const estado = autenticado_(body.pwd);
+  if (estado !== 'ok') return responder_({ error: estado });
   try {
     switch (body.action) {
+      case 'getStudents':      return responder_(getStudents(body.curso));
+      case 'getAttendance':    return responder_(getAttendance(body.curso, body.fecha));
       case 'addStudent':       return responder_(addStudent(body.curso, body.nombre));
       case 'previewImport':    return responder_(previewImport(body.curso, body.texto));
       case 'importStudents':   return responder_(importStudents(body.curso, body.nombres));
