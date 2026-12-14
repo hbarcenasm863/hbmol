@@ -27,22 +27,22 @@ afirmar('getStudents lista 1 estudiante activo', est.length === 1 && est[0].acti
 afirmar('nombre se recorta y colapsa espacios', est[0].nombre === 'Ana Pérez', est[0].nombre);
 
 // Asistencia: alta, reemplazo y estado inválido
-run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',curso:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'P',pwd:'clave-prueba'})}})`);
-run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',curso:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'A',pwd:'clave-prueba'})}})`);
-const at = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendance',curso:'1004',fecha:'2027-02-10',pwd:'clave-prueba'})}}).getContent()`));
+run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',grupo:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'P',pwd:'clave-prueba'})}})`);
+run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',grupo:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'A',pwd:'clave-prueba'})}})`);
+const at = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendance',grupo:'1004',fecha:'2027-02-10',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('asistencia: una sola marca tras reemplazar', at.length === 1 && at[0].estado === 'A', at);
-const malo = resp(run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',curso:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'X',pwd:'clave-prueba'})}}).getContent()`));
+const malo = resp(run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',grupo:'1004',fecha:'2027-02-10',estudianteId:'${idAna}',estado:'X',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('estado inválido se rechaza', malo.error === 'estado_invalido', malo);
 
 // Categorías del periodo 1 (las notas solo se aceptan en actividades que existen)
 run(`saveCategorias('1004', '1', [{nombre:'Talleres', peso:100, actividades:['Taller 1']}])`);
 // Notas: truncado a un decimal sin aproximar, y rango
-run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',curso:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'Taller 1',valor:'4.67',pwd:'clave-prueba'})}})`);
-run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',curso:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'Taller 1',valor:'3.2',pwd:'clave-prueba'})}})`);
+run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',grupo:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'Taller 1',valor:'4.67',pwd:'clave-prueba'})}})`);
+run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',grupo:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'Taller 1',valor:'3.2',pwd:'clave-prueba'})}})`);
 const notas = libros[libroId].hojas['Notas'].datos;
 afirmar('nota se reemplaza (no duplica)', notas.length === 2, notas);
 afirmar('nota truncada a 3.2 (sin aproximar)', notas[1][4] === 3.2, notas[1][4]);
-const fuera = resp(run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',curso:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'T2',valor:'7',pwd:'clave-prueba'})}}).getContent()`));
+const fuera = resp(run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',grupo:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'T2',valor:'7',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('nota fuera de rango se rechaza', fuera.error === 'valor_invalido', fuera);
 
 // Inactivar y reactivar (no se borra)
@@ -69,11 +69,11 @@ afirmar('vista previa detecta repetidos en la lista pegada', vista.repetidosEnLi
 // Fechas que Sheets guarda como Date y códigos que parecen número
 const hojaAt = libros[libroId].hojas['Asistencia'];
 hojaAt.datos[hojaAt.datos.length-1][1] = run('new Date(2027, 1, 10)');   // Date del mismo entorno, como en Sheets
-const atFecha = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendance',curso:'1004',fecha:'2027-02-10',pwd:'clave-prueba'})}}).getContent()`));
+const atFecha = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendance',grupo:'1004',fecha:'2027-02-10',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('asistencia encuentra fecha guardada como Date', atFecha.length === 1, atFecha);
-const atCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendanceCurso',curso:'1004',pwd:'clave-prueba'})}}).getContent()`));
+const atCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendanceCurso',grupo:'1004',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('asistencia del curso devuelve fecha como texto', atCurso.length >= 1 && atCurso[0].fecha === '2027-02-10', atCurso);
-const notasCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getGrades',curso:'1004',periodo:'1',pwd:'clave-prueba'})}}).getContent()`));
+const notasCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getGrades',grupo:'1004',periodo:'1',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('getGrades devuelve las notas del periodo', notasCurso.length >= 1 && notasCurso[0].actividad === 'Taller 1', notasCurso);
 afirmar('códigos guardados como texto (formato @)', libros[libroId].hojas['Estudiantes'].datos.length > 1);
 
@@ -93,7 +93,7 @@ const buenas = run(`saveCategorias('1004', '1', [
 afirmar('categorías que suman 100 se guardan', buenas.ok === true, buenas);
 const cats1 = run(`getCategorias('1004', '1')`);
 afirmar('getCategorias devuelve categorías con sus actividades', cats1.length === 3 && cats1[0].actividades.join('|') === 'Taller 1|Taller 2' && cats1[2].peso === 40, cats1);
-const actInexistente = resp(run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',curso:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'Inventada',valor:4,pwd:'clave-prueba'})}}).getContent()`));
+const actInexistente = resp(run(`doPost({postData:{contents:JSON.stringify({action:'saveGrade',grupo:'1004',periodo:'1',estudianteId:'${idAna}',actividad:'Inventada',valor:4,pwd:'clave-prueba'})}}).getContent()`));
 afirmar('nota de actividad que no existe en el periodo se rechaza', actInexistente.error === 'actividad_no_existe', actInexistente);
 run(`saveGrade('1004', '1', '${idAna}', 'Quiz 1', 3.5)`);
 run(`saveGrade('1004', '1', '${idAna}', 'Examen final', 4)`);
@@ -106,6 +106,35 @@ const notasExamen = libros[libroId].hojas['Notas'].datos.filter(f => f[3] === 'E
 afirmar('la nota de Quiz 1 se borró', notasQuiz.length === 0);
 afirmar('la nota de Examen final se conserva', notasExamen.length >= 1);
 afirmar('las categorías de otro periodo no se tocan', run(`getCategorias('1004', '2')`).length === 0);
+
+// ── Grupos: curso + asignatura ──
+const gruposIniciales = run(`getGrupos()`);
+afirmar('sin grupos guardados, se deriva uno por curso con estudiantes', gruposIniciales.length === 2 && gruposIniciales.some(g => g.id === '1004' && g.asignatura === ''), gruposIniciales);
+const sinCurso = run(`saveGrupos([{curso:'  ', asignatura:'Química'}])`);
+afirmar('grupo sin curso se rechaza', sinCurso.error === 'curso_vacio', sinCurso);
+const repetido = run(`saveGrupos([{id:'1004', curso:'1004', asignatura:''}, {curso:'1004', asignatura:' química '}, {curso:'1004', asignatura:'Química'}])`);
+afirmar('mismo curso y asignatura dos veces se rechaza', repetido.error === 'grupo_repetido', repetido);
+const guardados = run(`saveGrupos([
+  {id:'1004', curso:'1004', asignatura:'Química', color:'#1a6b5a', activo:true},
+  {curso:'1004', asignatura:'Física', color:'#c8960c', activo:true},
+  {id:'1005', curso:'1005', asignatura:'', color:'#1a3d6b', activo:false}])`);
+afirmar('se guardan dos asignaturas del mismo curso', guardados.ok === true, guardados);
+const grupos2 = run(`getGrupos()`);
+afirmar('getGrupos devuelve los grupos con su asignatura y estado', grupos2.length === 3 && grupos2[1].asignatura === 'Física' && grupos2[2].activo === false, grupos2);
+const idFisica = grupos2[1].id;
+run(`markAttendance('${idFisica}', '2027-03-02', '${idAna}', 'A')`);
+const asistQuimica = run(`getAttendanceCurso('1004')`);
+const asistFisica = run(`getAttendanceCurso('${idFisica}')`);
+afirmar('la asistencia de Física no aparece en Química', asistFisica.length === 1 && !asistQuimica.some(a => a.fecha === '2027-03-02'), {asistQuimica, asistFisica});
+run(`saveCategorias('${idFisica}', '1', [{nombre:'Laboratorio', peso:100, actividades:['Práctica 1']}])`);
+const notaFisica = run(`saveGrade('${idFisica}', '1', '${idAna}', 'Práctica 1', 4.4)`);
+const catQuimica = run(`getCategorias('1004', '1')`);
+afirmar('las categorías de Física no aparecen en Química', notaFisica.ok === true && !catQuimica.some(c => c.nombre === 'Laboratorio'), catQuimica);
+const notaSinActividad = run(`saveGrade('1004', '1', '${idAna}', 'Práctica 1', 4)`);
+afirmar('la actividad de Física no sirve en Química', notaSinActividad.error === 'actividad_no_existe', notaSinActividad);
+const verif = resp(run(`doPost({postData:{contents:JSON.stringify({action:'verificar',pwd:'clave-prueba'})}}).getContent()`));
+afirmar('verificar responde ok con la clave correcta', verif.ok === true, verif);
+afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '2');
 
 // Límite de intentos: 10 fallos bloquean; ni la clave correcta entra durante el bloqueo
 const fallidos = [];

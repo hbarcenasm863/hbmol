@@ -151,6 +151,7 @@ th.act{min-width:110px}
     <button class="mbtn" data-m="asistencia" onclick="irModulo('asistencia')"><span>📋</span>Asistencia</button>
     <button class="mbtn" data-m="notas" onclick="irModulo('notas')"><span>📝</span>Notas</button>
     <button class="mbtn" data-m="estudiantes" onclick="irModulo('estudiantes')"><span>👥</span>Estudiantes</button>
+    <button class="mbtn" data-m="cursos" onclick="irModulo('cursos')"><span>🏫</span>Cursos</button>
     <div style="margin-top:auto;padding-top:12px">
       <button class="mbtn" onclick="cerrarSesion()"><span>🔒</span>Cerrar sesión</button>
     </div>
@@ -236,6 +237,20 @@ th.act{min-width:110px}
           <div id="resultadoImport"></div>
         </div>
       </section>
+      <section id="mCursos" class="hidden">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px">
+            <b>Cursos y asignaturas</b><span class="muted">Un curso con dos asignaturas tiene dos grupos: cada uno con su propia asistencia y notas.</span>
+          </div>
+          <div id="editorCursos"></div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn sec" onclick="agregarGrupoEd()">+ Curso o asignatura</button>
+            <button class="btn" onclick="guardarCursos()">Guardar cursos</button>
+          </div>
+          <div class="msg" id="msgCursos"></div>
+          <p class="muted" style="margin:8px 0 0">Desactivar un curso lo oculta, pero conserva su historial. Cambiar el número de un curso no cambia el curso de sus estudiantes: hazlo en Estudiantes.</p>
+        </div>
+      </section>
     </div>
   </div>
 
@@ -243,19 +258,25 @@ th.act{min-width:110px}
     <button data-m="asistencia" onclick="irModulo('asistencia')"><span class="ico">📋</span>Asistencia</button>
     <button data-m="notas" onclick="irModulo('notas')"><span class="ico">📝</span>Notas</button>
     <button data-m="estudiantes" onclick="irModulo('estudiantes')"><span class="ico">👥</span>Estudiantes</button>
+    <button data-m="cursos" onclick="irModulo('cursos')"><span class="ico">🏫</span>Cursos</button>
   </nav>
 </section>
 
 <script>
 /* ═══ CONFIGURACIÓN ═══ */
 const API_URL = 'https://script.google.com/macros/s/AKfycbz3FixoJNfhvE96yzOAUw08Kf-hFQCdQAdisff5eKOJ8ztqXXOdGb0pdFBbXE7RgTTcCg/exec';
-const CURSOS = ['1004','1005','1006','1101','1102','1103','1104'];
-const COLORES = {'1004':'#1a6b5a','1005':'#1a3d6b','1006':'#c8960c','1101':'#7c3aed','1102':'#16a34a','1103':'#c2410c','1104':'#0369a1'};
-const NOMBRES_MODULO = {asistencia:'Asistencia', notas:'Notas', estudiantes:'Estudiantes'};
+const PALETA = [
+  {hex:'#1a6b5a', nombre:'Verde oscuro'}, {hex:'#1a3d6b', nombre:'Azul marino'}, {hex:'#c8960c', nombre:'Dorado'},
+  {hex:'#7c3aed', nombre:'Morado'}, {hex:'#16a34a', nombre:'Verde'}, {hex:'#c2410c', nombre:'Naranja'},
+  {hex:'#0369a1', nombre:'Azul'}, {hex:'#be185d', nombre:'Magenta'}
+];
+const NOMBRES_MODULO = {asistencia:'Asistencia', notas:'Notas', estudiantes:'Estudiantes', cursos:'Cursos'};
 
 /* ═══ ESTADO ═══ */
 let PWD = sessionStorage.getItem('hbmol_pwd') || '';
-let curso = CURSOS[0];
+let grupos = [];                           // cursos + asignaturas (módulo «Cursos»)
+let gid = '';                              // grupo seleccionado: asistencia y notas
+let curso = '';                            // curso del grupo: estudiantes
 let modulo = 'asistencia';
 let vistaAsist = 'dia';
 let periodo = '1';
@@ -307,7 +328,7 @@ async function entrar() {
   const msg = document.getElementById('msgLogin');
   msg.textContent = 'Verificando…'; msg.className = 'msg';
   try {
-    const r = await post({action:'getStudents', curso: CURSOS[0]});
+    const r = await post({action:'verificar'});
     if (r.error === 'auth') { msg.textContent = 'Contraseña incorrecta'; msg.className = 'msg err'; PWD = ''; return; }
     if (r.error === 'demasiados_intentos') { msg.textContent = 'Demasiados intentos. Espera 15 minutos.'; msg.className = 'msg err'; PWD = ''; return; }
     sessionStorage.setItem('hbmol_pwd', PWD);
@@ -319,29 +340,49 @@ function cerrarSesion() {
   document.getElementById('vApp').classList.add('hidden');
   document.getElementById('vLogin').classList.remove('hidden');
 }
-function iniciar() {
+async function iniciar() {
   document.getElementById('vLogin').classList.add('hidden');
   document.getElementById('vApp').classList.remove('hidden');
   fecha = hoy();
   document.getElementById('fecha').value = fecha;
-  pintarCursos();
   irModulo('asistencia');
-  cargarCurso();
+  await cargarGrupos();
+  pintarCursos();
+  if (gid) await cargarCurso(); else irModulo('asistencia');
+}
+
+/* ═══ GRUPOS (curso + asignatura) ═══ */
+function gruposActivos() { return grupos.filter(g => g.activo); }
+function grupoActual() { return grupos.find(g => g.id === gid) || null; }
+function nombreGrupo(g) { return g.asignatura ? g.curso + ' · ' + g.asignatura : g.curso; }
+function colorGrupo(g) { return g.color || '#1a3d6b'; }
+async function cargarGrupos() {
+  try {
+    const r = await post({action:'getGrupos'});
+    grupos = Array.isArray(r) ? r : [];
+  } catch (e) { estadoGuardado('err', 'No se pudieron cargar los cursos'); }
+  const lista = gruposActivos();
+  const actual = lista.find(g => g.id === gid) || lista[0] || null;
+  gid = actual ? actual.id : '';
+  curso = actual ? actual.curso : '';
 }
 
 /* ═══ NAVEGACIÓN ═══ */
 function pintarCursos() {
-  document.getElementById('listaCursos').innerHTML = CURSOS.map(c =>
-    `<button class="cbtn ${c===curso?'on':''}" onclick="elegirCurso('${c}')">
-      <span class="cdot" style="background:${COLORES[c]}"></span><span>${c}</span>
-      <span class="cct">${c===curso && estudiantes.length ? activos().length : ''}</span></button>`).join('');
-  document.getElementById('chips').innerHTML = CURSOS.map(c =>
-    `<button class="chip ${c===curso?'on':''}" onclick="elegirCurso('${c}')"><span class="cdot" style="background:${COLORES[c]}"></span>${c}</button>`).join('');
+  const lista = gruposActivos();
+  const vacio = '<p class="muted" style="padding:8px 4px">Aún no hay cursos. Créalos en «Cursos».</p>';
+  document.getElementById('listaCursos').innerHTML = lista.length ? lista.map(g =>
+    `<button class="cbtn ${g.id===gid?'on':''}" onclick="elegirGrupo('${escapar(g.id)}')">
+      <span class="cdot" style="background:${colorGrupo(g)}"></span><span>${escapar(nombreGrupo(g))}</span>
+      <span class="cct">${g.id===gid && estudiantes.length ? activos().length : ''}</span></button>`).join('') : vacio;
+  document.getElementById('chips').innerHTML = lista.map(g =>
+    `<button class="chip ${g.id===gid?'on':''}" onclick="elegirGrupo('${escapar(g.id)}')"><span class="cdot" style="background:${colorGrupo(g)}"></span>${escapar(nombreGrupo(g))}</button>`).join('');
 }
 function pintarNav() {
   document.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === modulo));
-  document.getElementById('titulo').textContent = NOMBRES_MODULO[modulo] + ' · ' + curso;
-  ['asistencia','notas','estudiantes'].forEach(m =>
+  const g = grupoActual();
+  document.getElementById('titulo').textContent = NOMBRES_MODULO[modulo] + (g ? ' · ' + nombreGrupo(g) : '');
+  ['asistencia','notas','estudiantes','cursos'].forEach(m =>
     document.getElementById('m' + m[0].toUpperCase() + m.slice(1)).classList.toggle('hidden', m !== modulo));
 }
 function irModulo(m) {
@@ -350,34 +391,41 @@ function irModulo(m) {
   if (m === 'asistencia') renderAsistencia();
   if (m === 'notas') renderNotas();
   if (m === 'estudiantes') renderEstudiantes();
+  if (m === 'cursos') abrirEditorCursos();
 }
-async function elegirCurso(c) {
-  curso = c;
+async function elegirGrupo(id) {
+  const g = grupos.find(x => x.id === id);
+  if (!g) return;
+  gid = g.id;
+  curso = g.curso;
+  if (modulo === 'cursos') modulo = 'asistencia';
   pintarCursos();
   await cargarCurso();
 }
 
 /* ═══ CARGA ═══ */
 async function cargarCurso() {
+  if (!gid) {
+    estudiantes = []; marcas = {}; armarNotas([]); categorias = [];
+    pintarCursos(); pintarNav(); irModulo(modulo);
+    return;
+  }
   estadoGuardado('guardando', 'Cargando…');
   try {
     const [est, hist, notasRes] = await Promise.all([
       post({action:'getStudents', curso}),
-      post({action:'getAttendanceCurso', curso}),
-      post({action:'getGrades', curso, periodo})
+      post({action:'getAttendanceCurso', grupo: gid}),
+      post({action:'getGrades', grupo: gid, periodo})
     ]);
     estudiantes = Array.isArray(est) ? est : [];
     armarHistorial(Array.isArray(hist) ? hist : []);
     armarNotas(Array.isArray(notasRes) ? notasRes : []);
-    await cargarCategorias();
-    await cargarMarcasDia();
+    await Promise.all([cargarCategorias(), cargarMarcasDia()]);
     estadoGuardado('', 'Listo');
   } catch (e) { estadoGuardado('err', 'No se pudo cargar el curso'); }
   pintarCursos();
   pintarNav();
-  if (modulo === 'asistencia') renderAsistencia();
-  if (modulo === 'notas') renderNotas();
-  if (modulo === 'estudiantes') renderEstudiantes();
+  irModulo(modulo);
 }
 function armarHistorial(filas) {
   const fechas = [...new Set(filas.map(f => f.fecha))].sort();
@@ -395,7 +443,7 @@ function armarNotas(filas) {
   notas = {actividades, mapa};
 }
 async function cargarMarcasDia() {
-  const r = await post({action:'getAttendance', curso, fecha});
+  const r = await post({action:'getAttendance', grupo: gid, fecha});
   marcas = {};
   (Array.isArray(r) ? r : []).forEach(x => marcas[x.estudianteId] = x.estado);
 }
@@ -436,7 +484,7 @@ async function marcar(id, estado) {
   const anterior = marcas[id];
   marcas[id] = estado; renderAsistencia();
   try {
-    await escribir({action:'markAttendance', curso, fecha, estudianteId: id, estado});
+    await escribir({action:'markAttendance', grupo: gid, fecha, estudianteId: id, estado});
     (historial.mapa[id] = historial.mapa[id] || {})[fecha] = estado;
     if (!historial.fechas.includes(fecha)) { historial.fechas.push(fecha); historial.fechas.sort(); }
   } catch (e) {
@@ -455,7 +503,7 @@ async function celdaHistorica(id, f) {
   (historial.mapa[id] = historial.mapa[id] || {})[f] = nuevo;
   renderTablaAsistencia();
   try {
-    await escribir({action:'markAttendance', curso, fecha: f, estudianteId: id, estado: nuevo});
+    await escribir({action:'markAttendance', grupo: gid, fecha: f, estudianteId: id, estado: nuevo});
     if (f === fecha) marcas[id] = nuevo;
   } catch (e) {
     historial.mapa[id][f] = actual;
@@ -501,7 +549,7 @@ const ERR_CAT = {
 
 async function cargarCategorias() {
   try {
-    const r = await post({action:'getCategorias', curso, periodo});
+    const r = await post({action:'getCategorias', grupo: gid, periodo});
     if (Array.isArray(r)) categorias = r;
   } catch (e) { /* conserva las últimas categorías conocidas */ }
   pintarSelectorCategorias();
@@ -521,7 +569,7 @@ function columnasNotas() {
   categorias.forEach((cat, k) => cat.actividades.forEach(a => cols.push({clave: a, etiqueta: a, cat: k})));
   return cols;
 }
-function grupos() { return categorias.filter(c => c.actividades.length); }
+function gruposNotas() { return categorias.filter(c => c.actividades.length); }
 
 function msgCats(t, err) { const m = document.getElementById('msgCats'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
 function activityHasGrades(nombre) {
@@ -536,7 +584,7 @@ async function guardarCategorias(nuevas) {
   if (conNotas.length && !confirm('Quitar "' + conNotas.join('", "') + '" borrará sus notas. ¿Continuar?')) return {cancelado: true};
   estadoGuardado('guardando', 'Guardando…');
   try {
-    const r = await post({action:'saveCategorias', curso, periodo, categorias: nuevas});
+    const r = await post({action:'saveCategorias', grupo: gid, periodo, categorias: nuevas});
     if (r && r.error) { estadoGuardado('err', 'No se guardó'); return {error: ERR_CAT[r.error] || 'No se guardaron las categorías'}; }
     estadoGuardado('ok', 'Guardado ✓');
   } catch (e) {
@@ -552,7 +600,7 @@ async function setPeriodo(p) {
   document.querySelectorAll('#segPeriodo button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   estadoGuardado('guardando', 'Cargando…');
   try {
-    const r = await post({action:'getGrades', curso, periodo});
+    const r = await post({action:'getGrades', grupo: gid, periodo});
     armarNotas(Array.isArray(r) ? r : []);
     await cargarCategorias();
     estadoGuardado('', 'Listo');
@@ -677,7 +725,7 @@ function renderNotas() {
     cont.innerHTML = '<p class="muted" style="padding:14px">Este periodo aún no tiene categorías. Créalas con el botón «Categorías».</p>';
     return;
   }
-  const gs = grupos();
+  const gs = gruposNotas();
   if (!gs.length) {
     cont.innerHTML = '<p class="muted" style="padding:14px">Agrega actividades a las categorías (botón «Categorías» o el campo de arriba).</p>';
     return;
@@ -756,7 +804,7 @@ async function guardarNota(input) {
   const anterior = (notas.mapa[id] || {})[actividad];
   (notas.mapa[id] = notas.mapa[id] || {})[actividad] = n;
   try {
-    await escribir({action:'saveGrade', curso, periodo, estudianteId: id, actividad, valor: n});
+    await escribir({action:'saveGrade', grupo: gid, periodo, estudianteId: id, actividad, valor: n});
     input.value = (Math.floor(n * 10 + 1e-7) / 10).toFixed(1);
     input.parentElement.classList.toggle('baja', n < 3);
     refrescarFila(id);
@@ -765,6 +813,55 @@ async function guardarNota(input) {
     else { delete notas.mapa[id][actividad]; input.value = ''; }
     refrescarFila(id);
   }
+}
+
+/* ═══ CURSOS (editor) ═══ */
+let edGrupos = [];
+const ERR_GRUPO = {
+  curso_vacio: 'Escribe el número o el nombre del curso en cada fila',
+  grupo_repetido: 'Un mismo curso no puede tener dos veces la misma asignatura',
+  grupos_invalidos: 'No se pudieron leer los cursos'
+};
+function msgCursos(t, err) { const m = document.getElementById('msgCursos'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
+function abrirEditorCursos() {
+  edGrupos = grupos.map(g => ({id: g.id, curso: g.curso, asignatura: g.asignatura, color: colorGrupo(g), activo: g.activo}));
+  msgCursos('', false);
+  renderEditorCursos();
+}
+function renderEditorCursos() {
+  const cont = document.getElementById('editorCursos');
+  cont.innerHTML = edGrupos.map((g, k) => `
+    <div class="fila-e ${g.activo ? '' : 'inactivo'}" style="flex-wrap:wrap;gap:8px">
+      <input type="text" value="${escapar(g.curso)}" placeholder="Curso (ej. 1004)" aria-label="Curso" style="width:130px" oninput="edGrupos[${k}].curso=this.value">
+      <input type="text" value="${escapar(g.asignatura)}" placeholder="Asignatura (opcional)" aria-label="Asignatura" style="flex:1;min-width:160px" oninput="edGrupos[${k}].asignatura=this.value">
+      <select aria-label="Color" style="width:150px" onchange="edGrupos[${k}].color=this.value">
+        ${PALETA.map(p => `<option value="${p.hex}" ${p.hex === g.color ? 'selected' : ''}>${p.nombre}</option>`).join('')}
+      </select>
+      <label class="muted"><input type="checkbox" ${g.activo ? 'checked' : ''} onchange="edGrupos[${k}].activo=this.checked;renderEditorCursos()"> Activo</label>
+    </div>`).join('') || '<p class="muted">Aún no hay cursos. Agrega el primero.</p>';
+}
+function agregarGrupoEd() {
+  edGrupos.push({id: '', curso: '', asignatura: '', color: PALETA[edGrupos.length % PALETA.length].hex, activo: true});
+  renderEditorCursos();
+}
+async function guardarCursos() {
+  const lista = edGrupos
+    .map(g => ({id: g.id, curso: g.curso.replace(/\s+/g, ' ').trim(), asignatura: g.asignatura.replace(/\s+/g, ' ').trim(), color: g.color, activo: g.activo}))
+    .filter(g => g.curso !== '' || g.asignatura !== '');
+  estadoGuardado('guardando', 'Guardando…');
+  try {
+    const r = await post({action:'saveGrupos', grupos: lista});
+    if (r.error) { estadoGuardado('err', 'No se guardó'); return msgCursos(ERR_GRUPO[r.error] || 'No se guardaron los cursos', true); }
+    estadoGuardado('ok', 'Guardado ✓');
+  } catch (e) {
+    estadoGuardado('err', 'No se guardó · revisa la conexión');
+    return msgCursos('No se guardaron los cursos (revisa la conexión)', true);
+  }
+  await cargarGrupos();
+  pintarCursos();
+  if (gid) await cargarCurso();
+  abrirEditorCursos();
+  msgCursos('Cursos guardados', false);
 }
 
 /* ═══ ESTUDIANTES ═══ */

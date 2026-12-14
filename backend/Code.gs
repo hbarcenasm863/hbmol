@@ -1,25 +1,34 @@
 // ═══════════════════════════════════════════════════════════
 // HBMol — backend unificado (Google Apps Script)
 //
-// Un solo proyecto, un solo router y un libro de Google Sheets por año
-// escolar. La lista de estudiantes es única: asistencia y notas usan el mismo ID.
+// Un solo proyecto, un solo router y un libro de Google Sheets por año escolar.
+//
+// Modelo:
+//   · Estudiantes pertenecen a un CURSO (p. ej. 1004). Lista única, ID único.
+//   · Un GRUPO es un curso dictado en una asignatura (p. ej. 1004 · Química).
+//     La asistencia, las categorías y las notas pertenecen al GRUPO, así que
+//     en un mismo curso cada asignatura tiene sus propias marcas y notas.
+//     En las hojas, la columna «Curso» guarda el ID del grupo.
 //
 // Despliegue: Implementar → Aplicación web → Ejecutar como: yo,
 // Acceso: cualquiera con el enlace. Tras cada cambio, publicar una NUEVA VERSIÓN.
 //
 // Propiedades del script (Configuración del proyecto → Propiedades del script):
 //   PASSWORD     contraseña del docente (obligatoria; sin ella todo responde 'auth')
-//   PLANTILLA    ID de un libro VACÍO con las hojas y encabezados de este archivo
+//   PLANTILLA    ID de un libro VACÍO (sirve de base para cada año)
 //   LIBRO_<año>  ID del libro de cada año (lo crea el script al primer uso del año)
+//   ESQUEMA_<año> versión de hojas ya aplicada a ese libro (automática)
 // ═══════════════════════════════════════════════════════════
 
 const ZONA = 'America/Bogota';
 const PREFIJO_LIBRO = 'LIBRO_';
+const PREFIJO_ESQUEMA = 'ESQUEMA_';
+const VERSION_ESQUEMA = '2';   // súbelo si cambian las hojas o sus encabezados
 
 const HOJAS = {
-  Config:       ['Curso', 'Color', 'Activo'],
+  Grupos:       ['ID', 'Curso', 'Asignatura', 'Color', 'Activo'],
   Estudiantes:  ['ID', 'Curso', 'Nombre', 'Código', 'Activo'],
-  Asistencia:   ['Curso', 'Fecha', 'EstudianteID', 'Estado'],
+  Asistencia:   ['Curso', 'Fecha', 'EstudianteID', 'Estado'],          // Curso = ID del grupo
   Notas:        ['Curso', 'Periodo', 'EstudianteID', 'Actividad', 'Valor'],
   Categorias:   ['Curso', 'Periodo', 'Nombre', 'Peso'],
   Actividades:  ['Curso', 'Periodo', 'Categoria', 'Actividad'],
@@ -38,18 +47,22 @@ var _libro = null;
 function libro_() {
   if (_libro) return _libro;
   const props = PropertiesService.getScriptProperties();
-  const clave = PREFIJO_LIBRO + anioActual_();
-  let id = props.getProperty(clave);
+  const anio = anioActual_();
+  let id = props.getProperty(PREFIJO_LIBRO + anio);
   if (!id) {
     const lock = LockService.getScriptLock();
     lock.waitLock(30000);
     try {
-      id = props.getProperty(clave);
-      if (!id) id = crearLibroAnio_(anioActual_());
+      id = props.getProperty(PREFIJO_LIBRO + anio);
+      if (!id) id = crearLibroAnio_(anio);
     } finally { lock.releaseLock(); }
   }
   _libro = SpreadsheetApp.openById(id);
-  asegurarHojas_(_libro);  // añade hojas nuevas (p. ej. Categorias) a libros de años anteriores
+  // Revisar hojas solo cuando cambia el esquema (evita varias llamadas lentas por petición).
+  if (props.getProperty(PREFIJO_ESQUEMA + anio) !== VERSION_ESQUEMA) {
+    asegurarHojas_(_libro);
+    props.setProperty(PREFIJO_ESQUEMA + anio, VERSION_ESQUEMA);
+  }
   return _libro;
 }
 
@@ -65,6 +78,7 @@ function crearLibroAnio_(anio) {
   const ss = SpreadsheetApp.openById(copia.getId());
   asegurarHojas_(ss);
   props.setProperty(PREFIJO_LIBRO + anio, ss.getId());
+  props.setProperty(PREFIJO_ESQUEMA + anio, VERSION_ESQUEMA);
   return ss.getId();
 }
 
@@ -88,6 +102,12 @@ function fechaTexto_(v) {
   return String(v);
 }
 
+// Sheets también convierte '1004' o '12345678' en números. Todas las comparaciones
+// de IDs, cursos, periodos y actividades se hacen como texto.
+function same_(a, b) {
+  return String(a) === String(b);
+}
+
 function filas_(hoja) {
   const sh = libro_().getSheetByName(hoja);
   if (!sh || sh.getLastRow() < 2) return [];
@@ -98,8 +118,13 @@ function registrar_(accion, curso, detalle) {
   libro_().getSheetByName('Log').appendRow([new Date(), accion, curso || '', detalle || '']);
 }
 
+// ID con una letra al inicio: nunca se guarda como número en Sheets.
 function uid_() {
-  return Utilities.getUuid().slice(0, 8);
+  return 'u' + Utilities.getUuid().replace(/-/g, '').slice(0, 9);
+}
+
+function limpiarTexto_(v) {
+  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 }
 
 function responder_(obj) {
@@ -132,12 +157,65 @@ function autenticado_(pwd) {
   return 'auth';
 }
 
-// ═══ OPERACIONES ═════════════════════════════════════════════
+// ═══ GRUPOS (curso + asignatura) ═════════════════════════════
+
+// Si aún no hay grupos guardados, se devuelve un grupo por cada curso que tenga
+// estudiantes, con el curso como ID. Así los datos anteriores siguen vinculados.
+function getGrupos() {
+  const filas = filas_('Grupos').filter(function (f) { return f[0] !== '' && f[0] != null; });
+  if (!filas.length) {
+    const cursos = {};
+    filas_('Estudiantes').forEach(function (f) { if (f[1] !== '') cursos[String(f[1])] = true; });
+    return Object.keys(cursos).sort().map(function (c) {
+      return { id: c, curso: c, asignatura: '', color: '', activo: true };
+    });
+  }
+  return filas.map(function (f) {
+    return {
+      id: String(f[0]), curso: String(f[1]), asignatura: String(f[2] || ''),
+      color: String(f[3] || ''), activo: f[4] !== false && f[4] !== 'NO'
+    };
+  });
+}
+
+// Reemplaza la lista de grupos. Los grupos quitados no borran sus datos: solo se
+// ocultan (Activo = no). Un mismo curso no puede repetir la misma asignatura.
+function saveGrupos(lista) {
+  if (!Array.isArray(lista)) return { error: 'grupos_invalidos' };
+  const ids = {}, pares = {}, filas = [];
+  for (let i = 0; i < lista.length; i++) {
+    const g = lista[i] || {};
+    const curso = limpiarTexto_(g.curso);
+    const asignatura = limpiarTexto_(g.asignatura);
+    if (!curso) return { error: 'curso_vacio' };
+    const par = (curso + '|' + asignatura).toLowerCase();
+    if (pares[par]) return { error: 'grupo_repetido' };
+    pares[par] = true;
+    let id = limpiarTexto_(g.id) || uid_();
+    if (ids[id]) return { error: 'grupo_repetido' };
+    ids[id] = true;
+    filas.push([id, curso, asignatura, limpiarTexto_(g.color), g.activo !== false]);
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = libro_().getSheetByName('Grupos');
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 5).clearContent();
+    if (filas.length) {
+      sh.getRange(2, 1, filas.length, 1).setNumberFormat('@');   // IDs como texto
+      sh.getRange(2, 1, filas.length, 5).setValues(filas);
+    }
+    registrar_('grupos_guardados', '', filas.length + ' grupos');
+    return { ok: true };
+  } finally { lock.releaseLock(); }
+}
+
+// ═══ OPERACIONES: ESTUDIANTES ═══════════════════════════════
 
 function getStudents(curso) {
   return filas_('Estudiantes')
-    .filter(function (f) { return f[1] === curso; })
-    .map(function (f) { return { id: f[0], nombre: f[2], codigo: f[3], activo: f[4] !== false && f[4] !== 'NO' }; });
+    .filter(function (f) { return same_(f[1], curso); })
+    .map(function (f) { return { id: String(f[0]), nombre: f[2], codigo: String(f[3]), activo: f[4] !== false && f[4] !== 'NO' }; });
 }
 
 // ═══ CÓDIGOS DEL ESTUDIANTE ═════════════════════════════════
@@ -188,7 +266,7 @@ function claveNombre_(nombre) {
 }
 
 function addStudent(curso, nombre) {
-  const n = String(nombre || '').replace(/\s+/g, ' ').trim();
+  const n = limpiarTexto_(nombre);
   if (!n) return { error: 'nombre_vacio' };
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -262,29 +340,50 @@ function setStudentActive(id, activo) {
   const sh = libro_().getSheetByName('Estudiantes');
   const datos = sh.getDataRange().getValues();
   for (let i = 1; i < datos.length; i++) {
-    if (datos[i][0] === id) {
+    if (same_(datos[i][0], id)) {
       sh.getRange(i + 1, 5).setValue(!!activo);
-      registrar_(activo ? 'reactiva_estudiante' : 'inactiva_estudiante', datos[i][1], datos[i][2]);
+      registrar_(activo ? 'reactiva_estudiante' : 'inactiva_estudiante', String(datos[i][1]), datos[i][2]);
       return { ok: true };
     }
   }
   return { error: 'no_encontrado' };
 }
 
-function getAttendance(curso, fecha) {
+// ═══ OPERACIONES: ASISTENCIA (por grupo) ════════════════════
+
+function getAttendance(grupo, fecha) {
   return filas_('Asistencia')
-    .filter(function (f) { return f[0] === curso && fechaTexto_(f[1]) === fecha; })
-    .map(function (f) { return { estudianteId: f[2], estado: f[3] }; });
+    .filter(function (f) { return same_(f[0], grupo) && fechaTexto_(f[1]) === fecha; })
+    .map(function (f) { return { estudianteId: String(f[2]), estado: f[3] }; });
 }
 
-// Toda la asistencia del curso (para la tabla histórica).
-function getAttendanceCurso(curso) {
+// Toda la asistencia del grupo (para la tabla histórica).
+function getAttendanceCurso(grupo) {
   return filas_('Asistencia')
-    .filter(function (f) { return f[0] === curso; })
-    .map(function (f) { return { fecha: fechaTexto_(f[1]), estudianteId: f[2], estado: f[3] }; });
+    .filter(function (f) { return same_(f[0], grupo); })
+    .map(function (f) { return { fecha: fechaTexto_(f[1]), estudianteId: String(f[2]), estado: f[3] }; });
 }
 
-// ═══ CATEGORÍAS Y ACTIVIDADES ═════════════════════════════
+// Una sola marca por grupo, estudiante y fecha: si existe, se reemplaza.
+function markAttendance(grupo, fecha, estudianteId, estado) {
+  if (ESTADOS_ASISTENCIA.indexOf(estado) === -1) return { error: 'estado_invalido' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = libro_().getSheetByName('Asistencia');
+    const datos = sh.getDataRange().getValues();
+    for (let i = 1; i < datos.length; i++) {
+      if (same_(datos[i][0], grupo) && fechaTexto_(datos[i][1]) === fecha && same_(datos[i][2], estudianteId)) {
+        sh.getRange(i + 1, 4).setValue(estado);
+        return { ok: true };
+      }
+    }
+    sh.appendRow([grupo, fecha, estudianteId, estado]);
+    return { ok: true };
+  } finally { lock.releaseLock(); }
+}
+
+// ═══ CATEGORÍAS Y ACTIVIDADES (por grupo y periodo) ═════════
 // Como en planificadoruniversaldocente: cada periodo tiene categorías con un
 // porcentaje (suman 100). Cada categoría agrupa actividades y cada actividad
 // recibe una nota por estudiante. La nota de una categoría es el promedio simple
@@ -292,18 +391,14 @@ function getAttendanceCurso(curso) {
 // porcentaje, sin contar las categorías que aún no tienen notas (eso se calcula
 // en la interfaz).
 
-function limpiarTexto_(v) {
-  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
-}
-
-function getCategorias(curso, periodo) {
+function getCategorias(grupo, periodo) {
   const cats = filas_('Categorias')
-    .filter(function (f) { return f[0] === curso && String(f[1]) === String(periodo); })
+    .filter(function (f) { return same_(f[0], grupo) && same_(f[1], periodo); })
     .map(function (f) { return { nombre: String(f[2]), peso: Number(f[3]), actividades: [] }; });
   const porNombre = {};
   cats.forEach(function (c) { porNombre[c.nombre] = c; });
   filas_('Actividades')
-    .filter(function (f) { return f[0] === curso && String(f[1]) === String(periodo); })
+    .filter(function (f) { return same_(f[0], grupo) && same_(f[1], periodo); })
     .forEach(function (f) {
       const c = porNombre[String(f[2])];
       if (c) c.actividades.push(String(f[3]));
@@ -313,7 +408,7 @@ function getCategorias(curso, periodo) {
 
 // Valida y reemplaza todas las categorías de un periodo. Si una actividad deja de
 // existir, se borran sus notas (como en planificadoruniversaldocente al borrar).
-function saveCategorias(curso, periodo, cats) {
+function saveCategorias(grupo, periodo, cats) {
   if (!Array.isArray(cats)) return { error: 'categorias_invalidas' };
   const nombresCat = {}, nombresAct = {};
   const limpias = [];
@@ -345,91 +440,78 @@ function saveCategorias(curso, periodo, cats) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const anteriores = getCategorias(curso, periodo).reduce(function (acc, c) { return acc.concat(c.actividades); }, []);
-    const nuevas = {};
-    Object.keys(nombresAct).forEach(function (k) { nuevas[k] = true; });
+    const anteriores = getCategorias(grupo, periodo).reduce(function (acc, c) { return acc.concat(c.actividades); }, []);
     const quitadas = {};
-    anteriores.forEach(function (a) { if (!nuevas[a.toLowerCase()]) quitadas[a] = true; });
+    anteriores.forEach(function (a) { if (!nombresAct[a.toLowerCase()]) quitadas[a] = true; });
 
-    borrarFilasPeriodo_('Categorias', curso, periodo);
-    borrarFilasPeriodo_('Actividades', curso, periodo);
+    borrarFilasPeriodo_('Categorias', grupo, periodo);
+    borrarFilasPeriodo_('Actividades', grupo, periodo);
     const hc = libro_().getSheetByName('Categorias');
     const ha = libro_().getSheetByName('Actividades');
     limpias.forEach(function (c) {
-      hc.appendRow([curso, periodo, c.nombre, c.peso]);
-      c.actividades.forEach(function (a) { ha.appendRow([curso, periodo, c.nombre, a]); });
+      hc.appendRow([grupo, periodo, c.nombre, c.peso]);
+      c.actividades.forEach(function (a) { ha.appendRow([grupo, periodo, c.nombre, a]); });
     });
 
     let borradas = 0;
     const hn = libro_().getSheetByName('Notas');
     const notas = hn.getDataRange().getValues();
     for (let i = notas.length - 1; i >= 1; i--) {
-      if (notas[i][0] === curso && String(notas[i][1]) === String(periodo) && quitadas[String(notas[i][3])]) {
+      if (same_(notas[i][0], grupo) && same_(notas[i][1], periodo) && quitadas[String(notas[i][3])]) {
         hn.deleteRow(i + 1);
         borradas++;
       }
     }
-    registrar_('categorias_guardadas', curso, 'periodo ' + periodo + ' · notas borradas: ' + borradas);
+    registrar_('categorias_guardadas', grupo, 'periodo ' + periodo + ' · notas borradas: ' + borradas);
     return { ok: true, notasBorradas: borradas };
   } finally {
     lock.releaseLock();
   }
 }
 
-// Borra las filas de un curso y periodo en una hoja (de abajo hacia arriba).
-function borrarFilasPeriodo_(hoja, curso, periodo) {
+// Borra las filas de un grupo y periodo en una hoja (de abajo hacia arriba).
+function borrarFilasPeriodo_(hoja, grupo, periodo) {
   const sh = libro_().getSheetByName(hoja);
   const datos = sh.getDataRange().getValues();
   for (let i = datos.length - 1; i >= 1; i--) {
-    if (datos[i][0] === curso && String(datos[i][1]) === String(periodo)) sh.deleteRow(i + 1);
+    if (same_(datos[i][0], grupo) && same_(datos[i][1], periodo)) sh.deleteRow(i + 1);
   }
 }
 
-function existeActividad_(curso, periodo, actividad) {
+function existeActividad_(grupo, periodo, actividad) {
   return filas_('Actividades').some(function (f) {
-    return f[0] === curso && String(f[1]) === String(periodo) && String(f[3]) === actividad;
+    return same_(f[0], grupo) && same_(f[1], periodo) && same_(f[3], actividad);
   });
 }
 
-// Notas de un curso y periodo: una fila por estudiante y actividad.
-function getGrades(curso, periodo) {
+// Notas de un grupo y periodo: una fila por estudiante y actividad.
+function getGrades(grupo, periodo) {
   return filas_('Notas')
-    .filter(function (f) { return f[0] === curso && String(f[1]) === String(periodo); })
-    .map(function (f) { return { estudianteId: f[2], actividad: f[3], valor: f[4] }; });
-}
-
-// Una sola marca por estudiante y fecha: si existe, se reemplaza.
-function markAttendance(curso, fecha, estudianteId, estado) {
-  if (ESTADOS_ASISTENCIA.indexOf(estado) === -1) return { error: 'estado_invalido' };
-  const sh = libro_().getSheetByName('Asistencia');
-  const datos = sh.getDataRange().getValues();
-  for (let i = 1; i < datos.length; i++) {
-    if (datos[i][0] === curso && fechaTexto_(datos[i][1]) === fecha && datos[i][2] === estudianteId) {
-      sh.getRange(i + 1, 4).setValue(estado);
-      return { ok: true };
-    }
-  }
-  sh.appendRow([curso, fecha, estudianteId, estado]);
-  return { ok: true };
+    .filter(function (f) { return same_(f[0], grupo) && same_(f[1], periodo); })
+    .map(function (f) { return { estudianteId: String(f[2]), actividad: String(f[3]), valor: f[4] }; });
 }
 
 // Valor a un decimal sin aproximar (como en la versión anterior).
-function saveGrade(curso, periodo, estudianteId, actividad, valor) {
+function saveGrade(grupo, periodo, estudianteId, actividad, valor) {
   const v = Number(valor);
   if (isNaN(v) || v < 0 || v > 5) return { error: 'valor_invalido' };
-  if (!existeActividad_(curso, periodo, String(actividad))) return { error: 'actividad_no_existe' };
+  if (!existeActividad_(grupo, periodo, actividad)) return { error: 'actividad_no_existe' };
   const vDecimal = Math.floor(v * 10 + 1e-7) / 10;
-  const sh = libro_().getSheetByName('Notas');
-  const datos = sh.getDataRange().getValues();
-  for (let i = 1; i < datos.length; i++) {
-    if (datos[i][0] === curso && datos[i][1] === periodo &&
-        datos[i][2] === estudianteId && datos[i][3] === actividad) {
-      sh.getRange(i + 1, 5).setValue(vDecimal);
-      return { ok: true };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = libro_().getSheetByName('Notas');
+    const datos = sh.getDataRange().getValues();
+    for (let i = 1; i < datos.length; i++) {
+      if (same_(datos[i][0], grupo) && same_(datos[i][1], periodo) &&
+          same_(datos[i][2], estudianteId) && same_(datos[i][3], actividad)) {
+        sh.getRange(i + 1, 5).setValue(vDecimal);
+        return { ok: true };
+      }
     }
-  }
-  sh.appendRow([curso, periodo, estudianteId, actividad, vDecimal]);
-  return { ok: true };
+    sh.appendRow([grupo, periodo, estudianteId, actividad, vDecimal]);
+    return { ok: true };
+  } finally { lock.releaseLock(); }
 }
 
 // ═══ ROUTER ══════════════════════════════════════════════════
@@ -447,18 +529,21 @@ function doPost(e) {
   if (estado !== 'ok') return responder_({ error: estado });
   try {
     switch (body.action) {
+      case 'verificar':        return responder_({ ok: true });          // solo valida la clave (rápido)
+      case 'getGrupos':        return responder_(getGrupos());
+      case 'saveGrupos':       return responder_(saveGrupos(body.grupos));
       case 'getStudents':      return responder_(getStudents(body.curso));
-      case 'getAttendance':    return responder_(getAttendance(body.curso, body.fecha));
-      case 'getAttendanceCurso': return responder_(getAttendanceCurso(body.curso));
-      case 'getGrades':        return responder_(getGrades(body.curso, body.periodo));
-      case 'getCategorias':    return responder_(getCategorias(body.curso, body.periodo));
-      case 'saveCategorias':   return responder_(saveCategorias(body.curso, body.periodo, body.categorias));
       case 'addStudent':       return responder_(addStudent(body.curso, body.nombre));
       case 'previewImport':    return responder_(previewImport(body.curso, body.texto));
       case 'importStudents':   return responder_(importStudents(body.curso, body.nombres));
       case 'setStudentActive': return responder_(setStudentActive(body.id, body.activo));
-      case 'markAttendance':   return responder_(markAttendance(body.curso, body.fecha, body.estudianteId, body.estado));
-      case 'saveGrade':        return responder_(saveGrade(body.curso, body.periodo, body.estudianteId, body.actividad, body.valor));
+      case 'getAttendance':    return responder_(getAttendance(body.grupo, body.fecha));
+      case 'getAttendanceCurso': return responder_(getAttendanceCurso(body.grupo));
+      case 'markAttendance':   return responder_(markAttendance(body.grupo, body.fecha, body.estudianteId, body.estado));
+      case 'getCategorias':    return responder_(getCategorias(body.grupo, body.periodo));
+      case 'saveCategorias':   return responder_(saveCategorias(body.grupo, body.periodo, body.categorias));
+      case 'getGrades':        return responder_(getGrades(body.grupo, body.periodo));
+      case 'saveGrade':        return responder_(saveGrade(body.grupo, body.periodo, body.estudianteId, body.actividad, body.valor));
       default:                 return responder_({ error: 'accion_desconocida' });
     }
   } catch (err) {

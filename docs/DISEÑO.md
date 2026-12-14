@@ -10,10 +10,10 @@ hay que hacerlo dos veces, y las dos listas pueden dejar de coincidir.
 
 | Hoja | Columnas | Notas |
 |---|---|---|
-| `Config` | Curso, Color, Activo | Lista de cursos del año. Se copia al crear el año. |
+| `Grupos` | ID, Curso, Asignatura, Color, Activo | Un grupo es un curso dictado en una asignatura (ej. 1004 · Química). Asistencia, categorías y notas pertenecen al grupo. |
 | `Estudiantes` | ID, Curso, Nombre, Código, Activo | **Lista única.** Asistencia y notas usan el mismo ID. |
-| `Asistencia` | Curso, Fecha, EstudianteID, Estado | Una fila por marca. |
-| `Notas` | Curso, Periodo, EstudianteID, Actividad, Valor | Valores a un decimal, sin aproximar. |
+| `Asistencia` | Curso (ID de grupo), Fecha, EstudianteID, Estado | Una fila por marca. |
+| `Notas` | Curso (ID de grupo), Periodo, EstudianteID, Actividad, Valor | Valores a un decimal, sin aproximar. |
 | `Categorias` | Curso, Periodo, Nombre, Peso | Categorías de un periodo; sus porcentajes suman 100 (como en planificadoruniversaldocente). |
 | `Actividades` | Curso, Periodo, Categoria, Actividad | Actividades de cada categoría. Cada actividad recibe una nota por estudiante. |
 | `Log` | Fecha, Acción, Curso, Detalle | Auditoría de escrituras. |
