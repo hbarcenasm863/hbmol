@@ -34,7 +34,7 @@ const context = {
   console,
   Utilities: {
     formatDate: () => '2027',
-    getUuid: () => 'uuid-' + (++nuevoId) + '-abcdefgh'
+    getUuid: () => require('crypto').randomUUID()
   },
   PropertiesService: { getScriptProperties: () => ({
     getProperty: k => props[k] || null,

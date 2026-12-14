@@ -113,13 +113,116 @@ function getStudents(curso) {
     .map(function (f) { return { id: f[0], nombre: f[2], codigo: f[3], activo: f[4] !== false && f[4] !== 'NO' }; });
 }
 
-function addStudent(curso, nombre, codigo) {
-  const n = String(nombre || '').trim();
+// ═══ CÓDIGOS DEL ESTUDIANTE ═════════════════════════════════
+// 6 caracteres aleatorios, sin letras que se confunden (0/O, 1/I/L).
+// Se generan en el servidor, son únicos en todo el libro y no cambian si el
+// estudiante cambia de curso. Sirven para entrar al portal de consulta, así
+// que no deben poder adivinarse: por eso no contienen el curso ni un consecutivo.
+const ALFABETO_CODIGO = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';  // 31 símbolos
+const LONGITUD_CODIGO = 6;
+
+function codigoAleatorio_() {
+  // Utilities.getUuid() usa un generador criptográfico. Cada byte (0–255) da un
+  // símbolo del alfabeto; los bytes por encima del último múltiplo del alfabeto se
+  // descartan, para que todos los símbolos tengan la misma probabilidad.
+  const m = ALFABETO_CODIGO.length;
+  const limite = 256 - (256 % m);
+  let codigo = '';
+  let bytes = [];
+  while (codigo.length < LONGITUD_CODIGO) {
+    if (!bytes.length) {
+      const hex = Utilities.getUuid().replace(/-/g, '');   // 32 hex = 16 bytes
+      for (let i = 0; i < hex.length; i += 2) bytes.push(parseInt(hex.substr(i, 2), 16));
+    }
+    const b = bytes.shift();
+    if (b < limite) codigo += ALFABETO_CODIGO.charAt(b % m);
+  }
+  return codigo;
+}
+
+function codigosUsados_() {
+  const usados = {};
+  filas_('Estudiantes').forEach(function (f) { if (f[3]) usados[String(f[3])] = true; });
+  return usados;
+}
+
+function nuevoCodigoUnico_(usados) {
+  for (let intento = 0; intento < 100; intento++) {
+    const c = codigoAleatorio_();
+    if (!usados[c]) { usados[c] = true; return c; }
+  }
+  throw new Error('No se pudo generar un código único');
+}
+
+// Nombre normalizado para detectar repetidos (sin tildes, mayúsculas ni espacios dobles).
+function claveNombre_(nombre) {
+  return String(nombre).normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+function addStudent(curso, nombre) {
+  const n = String(nombre || '').replace(/\s+/g, ' ').trim();
   if (!n) return { error: 'nombre_vacio' };
-  const id = uid_();
-  libro_().getSheetByName('Estudiantes').appendRow([id, curso, n, codigo || '', true]);
-  registrar_('alta_estudiante', curso, n);
-  return { id: id };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const usados = codigosUsados_();
+    const codigo = nuevoCodigoUnico_(usados);
+    libro_().getSheetByName('Estudiantes').appendRow([uid_(), curso, n, codigo, true]);
+    registrar_('alta_estudiante', curso, n);
+    return { codigo: codigo, nombre: n };
+  } finally { lock.releaseLock(); }
+}
+
+// Convierte el texto pegado (una línea por estudiante, o celdas de Excel separadas por
+// tabulador) en nombres limpios, sin líneas vacías.
+function nombresDeTexto_(texto) {
+  return String(texto || '').split(/\r?\n/).map(function (linea) {
+    const celdas = linea.split('\t').map(function (c) { return c.replace(/\s+/g, ' ').trim(); });
+    return celdas.find(function (c) { return /[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(c); }) || '';
+  }).filter(function (n) { return n !== ''; });
+}
+
+// Vista previa: no escribe nada. Separa lo nuevo de lo que ya existe en el curso o se repite.
+function previewImport(curso, texto) {
+  const nombres = nombresDeTexto_(texto);
+  const existentes = {};
+  getStudents(curso).forEach(function (e) { existentes[claveNombre_(e.nombre)] = e.nombre; });
+  const vistos = {};
+  const nuevos = [], repetidosEnLista = [], yaExisten = [];
+  nombres.forEach(function (n) {
+    const k = claveNombre_(n);
+    if (vistos[k]) { repetidosEnLista.push(n); return; }
+    vistos[k] = true;
+    if (existentes[k]) { yaExisten.push(n); return; }
+    nuevos.push(n);
+  });
+  return { nuevos: nuevos, repetidosEnLista: repetidosEnLista, yaExisten: yaExisten };
+}
+
+// Carga en bloque. Confirma con la vista previa: solo agrega los nombres nuevos.
+// Devuelve el código asignado a cada estudiante, para imprimir stickers.
+function importStudents(curso, nombres) {
+  if (!Array.isArray(nombres) || !nombres.length) return { error: 'sin_nombres' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const previa = previewImport(curso, nombres.join('\n'));
+    const usados = codigosUsados_();
+    const sh = libro_().getSheetByName('Estudiantes');
+    const filasNuevas = previa.nuevos.map(function (n) {
+      return [uid_(), curso, n, nuevoCodigoUnico_(usados), true];
+    });
+    if (filasNuevas.length) {
+      sh.getRange(sh.getLastRow() + 1, 1, filasNuevas.length, 5).setValues(filasNuevas);
+    }
+    registrar_('carga_estudiantes', curso, filasNuevas.length + ' estudiantes');
+    return {
+      agregados: filasNuevas.length,
+      omitidos: previa.repetidosEnLista.length + previa.yaExisten.length,
+      estudiantes: filasNuevas.map(function (f) { return { nombre: f[2], codigo: f[3] }; })
+    };
+  } finally { lock.releaseLock(); }
 }
 
 // Un estudiante no se borra: se marca como inactivo para conservar su historial.
@@ -195,7 +298,9 @@ function doPost(e) {
   if (!autenticado_(body.pwd)) return responder_({ error: 'auth' });
   try {
     switch (body.action) {
-      case 'addStudent':       return responder_(addStudent(body.curso, body.nombre, body.codigo));
+      case 'addStudent':       return responder_(addStudent(body.curso, body.nombre));
+      case 'previewImport':    return responder_(previewImport(body.curso, body.texto));
+      case 'importStudents':   return responder_(importStudents(body.curso, body.nombres));
       case 'setStudentActive': return responder_(setStudentActive(body.id, body.activo));
       case 'markAttendance':   return responder_(markAttendance(body.curso, body.fecha, body.estudianteId, body.estado));
       case 'saveGrade':        return responder_(saveGrade(body.curso, body.periodo, body.estudianteId, body.actividad, body.valor));

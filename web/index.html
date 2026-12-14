@@ -111,11 +111,23 @@ input[type=text], input[type=password], input[type=date], input[type=number] { f
     <section id="tabEstudiantes" class="card hidden">
       <div class="row" style="margin-bottom:8px">
         <input type="text" id="nuevoNombre" placeholder="Nombre completo">
-        <input type="text" id="nuevoCodigo" placeholder="Código" style="max-width:110px">
         <button class="btn" onclick="agregarEstudiante()">Agregar</button>
       </div>
-      <div id="listaEstudiantes"></div>
       <div class="msg" id="msgEst"></div>
+      <p class="muted">El código (6 caracteres) se asigna automáticamente y no cambia si el estudiante cambia de curso.</p>
+      <div id="listaEstudiantes"></div>
+
+      <div class="card" style="margin-top:14px">
+        <h3 style="margin-top:0">Cargar lista completa</h3>
+        <p class="muted">Pega la lista (desde Excel o texto), un nombre por línea. Primero se revisa; luego se confirma.</p>
+        <textarea id="listaPegada" rows="6" style="width:100%;border:1px solid var(--bord);border-radius:10px;padding:10px" placeholder="APELLIDOS, Nombres"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button class="btn sec" onclick="vistaPrevia()">Vista previa</button>
+          <button class="btn" id="btnImportar" onclick="importarLista()" disabled>Confirmar carga</button>
+        </div>
+        <div class="msg" id="msgImport"></div>
+        <div id="resultadoImport"></div>
+      </div>
     </section>
   </section>
 </main>
@@ -303,13 +315,12 @@ function renderEstudiantes() {
 }
 async function agregarEstudiante() {
   const nombre = document.getElementById('nuevoNombre').value.trim();
-  const codigo = document.getElementById('nuevoCodigo').value.trim();
   if (!nombre) { setMsg('msgEst', 'Escribe el nombre', true); return; }
   try {
-    const r = await post({ action: 'addStudent', curso: curso(), nombre, codigo });
+    const r = await post({ action: 'addStudent', curso: curso(), nombre });
     if (r.error) throw new Error(r.error);
-    document.getElementById('nuevoNombre').value = ''; document.getElementById('nuevoCodigo').value = '';
-    setMsg('msgEst', 'Estudiante agregado');
+    document.getElementById('nuevoNombre').value = '';
+    setMsg('msgEst', 'Estudiante agregado. Código: ' + r.codigo);
     await cargarEstudiantes();
   } catch (e) { setMsg('msgEst', 'No se pudo agregar', true); }
 }
@@ -319,6 +330,37 @@ async function cambiarActivo(id, activo) {
     if (r.error) throw new Error(r.error);
     await cargarEstudiantes();
   } catch (e) { setMsg('msgEst', 'No se pudo actualizar', true); }
+}
+
+/* ═══ CARGA POR LOTE ═══ */
+let previaActual = null;
+async function vistaPrevia() {
+  const texto = document.getElementById('listaPegada').value;
+  try {
+    const r = await post({ action: 'previewImport', curso: curso(), texto });
+    if (r.error) throw new Error(r.error);
+    previaActual = r;
+    const partes = [r.nuevos.length + ' nuevos', r.yaExisten.length + ' ya existen', r.repetidosEnLista.length + ' repetidos en la lista'];
+    setMsg('msgImport', partes.join(' · ') + (r.nuevos.length ? '' : ' — nada que cargar'));
+    document.getElementById('btnImportar').disabled = !r.nuevos.length;
+    document.getElementById('resultadoImport').innerHTML = r.nuevos.length
+      ? '<p class="muted">Se agregarán:</p>' + r.nuevos.map(n => `<div class="est"><span class="nom">${escapar(n)}</span></div>`).join('')
+      : '';
+  } catch (e) { setMsg('msgImport', 'No se pudo revisar la lista', true); }
+}
+async function importarLista() {
+  if (!previaActual || !previaActual.nuevos.length) return;
+  const btn = document.getElementById('btnImportar'); btn.disabled = true;
+  try {
+    const r = await post({ action: 'importStudents', curso: curso(), nombres: previaActual.nuevos });
+    if (r.error) throw new Error(r.error);
+    setMsg('msgImport', r.agregados + ' estudiantes agregados. Anota o imprime los códigos ahora.');
+    document.getElementById('resultadoImport').innerHTML = r.estudiantes.map(e =>
+      `<div class="est"><span class="nom">${escapar(e.nombre)}</span><strong style="font-family:monospace;letter-spacing:.1em">${escapar(e.codigo)}</strong></div>`).join('');
+    document.getElementById('listaPegada').value = '';
+    previaActual = null;
+    await cargarEstudiantes();
+  } catch (e) { btn.disabled = false; setMsg('msgImport', 'No se pudo cargar. Revisa la conexión y vuelve a intentar.', true); }
 }
 
 /* ═══ INSTALACIÓN (Android) ═══ */
