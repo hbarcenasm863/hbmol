@@ -2,6 +2,19 @@
 
 Constancia de cada sesión de trabajo (numeral 3.9 de la Directiva 002 de 2026). La más reciente va primero.
 
+## 2026-12-15 · Claude Code (sesión en la nube), segunda parte
+
+**Qué se hizo** (pedido del docente: periodos al crear cursos, dos asignaturas por curso y revisión de notas al cambiar de curso)
+- **Periodos del año** (hoja `Periodos`): en el módulo Cursos se eligen de 1 a 6 periodos con nombre y fechas. Si el año aún no los tiene, se proponen los del año anterior corridos un año, o tres sin fechas. No se puede quitar un periodo que ya tenga notas. Notas muestra los periodos guardados.
+- **Dos asignaturas en un curso**: botón «+ Otra asignatura» por fila; si un curso tiene más de una fila, cada una debe decir su asignatura.
+- **Cambio de curso** (botón en Estudiantes): ventana que muestra, por asignatura y periodo, cada nota del estudiante y deja elegir si **pasa** a una actividad del curso nuevo o **se queda** en el anterior. Muestra las actividades del curso nuevo para validar cuáles reciben nota y cuáles quedan vacías, y no deja mandar dos notas a la misma actividad. La asistencia se queda donde se tomó y el cambio queda en la hoja `Matriculas` con su fecha.
+
+**Datos usados:** solo datos inventados (simulador del backend y una prueba de la app completa en el navegador con ese simulador).
+
+**Pendiente de revisión del docente**
+- Probar la ventana de cambio de curso con datos de prueba antes de usarla con estudiantes reales.
+- Pegar `backend/Code.gs` en Apps Script y publicar una nueva versión (agrega las hojas `Periodos` y `Matriculas`).
+
 ## 2026-12-15 · Claude Code (sesión en la nube)
 
 **Qué se hizo**

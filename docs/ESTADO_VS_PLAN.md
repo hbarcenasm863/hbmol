@@ -18,16 +18,17 @@ Revisión del 15 de diciembre de 2026, comparando este repositorio con `gestionq
 | PWA publicada en GitHub Pages | `.github/workflows/pages.yml` |
 | Pruebas del backend con simulador | `backend/pruebas/` |
 | Reglas de trabajo con IA e historial (§13.2) | `CLAUDE.md`, `HISTORIAL_CAMBIOS.md` |
+| Periodos del año (1 a 6, con fechas), propuestos desde el año anterior | `getPeriodos` / `savePeriodos`, módulo Cursos |
+| Dos asignaturas en un mismo curso, con asignatura obligatoria | `saveGrupos`, botón «+ Otra asignatura» |
+| Cambio de curso con revisión nota por nota (pasa o se queda) e historial | `previewTransfer` / `transferStudent`, hoja `Matriculas` |
 
 ## Falta, por etapa del plan
 
 **Etapa 2: estudiantes y cursos**
-- **Traslados de curso con fecha** (§6.2): hoja de matrículas y acción "Trasladar". Depende de la pregunta 4 (qué pasa con las notas).
 - **Stickers para el cuaderno** (§5.1): ya existen en GestiónQM y se pueden traer casi igual.
 - **Dígito verificador** en el código (§5).
 
 **Etapa 3: asistencia y notas**
-- **Fechas de los periodos** y número de periodos (pregunta 3).
 - **Nivelación** por periodo y **acumulado** con las reglas del manual: parágrafo 1 del Art. 28.5 y sustentación del Art. 28.15.
 - **Cola sin conexión**: hoy, si falla la red, la marca se deshace; GestiónQM guarda en cola y sincroniza después.
 - **Bloqueo automático** y **aviso de nueva versión**, como en GestiónQM.
@@ -48,8 +49,8 @@ Revisión del 15 de diciembre de 2026, comparando este repositorio con `gestionq
 
 1. Cuenta administradora (personal o una solo para HBMol).
 2. Código: ¿se le agrega el dígito verificador?
-3. Número de periodos y fechas de 2027.
-4. Notas en traslados: ¿se llevan al curso nuevo o se quedan?
+3. ~~Número de periodos y fechas de 2027.~~ Se definen en la app, en el módulo Cursos.
+4. ~~Notas en traslados~~: el docente decide nota por nota en la ventana de cambio de curso.
 5. Otros docentes.
 6. Portal del estudiante.
 7. Nombre definitivo del repositorio.

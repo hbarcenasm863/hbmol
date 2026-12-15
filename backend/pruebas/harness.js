@@ -23,7 +23,8 @@ function Hoja(datos) {
         },
         getValues() { return datos.slice(r - 1, r - 1 + nr).map(f => f.slice(c - 1, c - 1 + nc)); },
         setValue(v) { datos[r - 1][c - 1] = v; return this; },
-        setNumberFormat() { return this; }
+        setNumberFormat() { return this; },
+        clearContent() { for (let i = 0; i < nr; i++) { const f = datos[r - 1 + i]; if (f) for (let j = 0; j < nc; j++) f[c - 1 + j] = ''; } return this; }
       };
     },
     getDataRange() { return { getValues: () => datos.map(f => f.slice()) }; },
