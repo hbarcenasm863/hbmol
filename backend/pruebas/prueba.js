@@ -71,6 +71,11 @@ const hojaAt = libros[libroId].hojas['Asistencia'];
 hojaAt.datos[hojaAt.datos.length-1][1] = run('new Date(2027, 1, 10)');   // Date del mismo entorno, como en Sheets
 const atFecha = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendance',grupo:'1004',fecha:'2027-02-10',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('asistencia encuentra fecha guardada como Date', atFecha.length === 1, atFecha);
+// Retardo (T) y evasión (E), como en GestiónQM
+for (const st of ['T', 'E', 'J']) {
+  const r = resp(run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',grupo:'1004',fecha:'2027-02-11',estudianteId:'${idAna}',estado:'${st}',pwd:'clave-prueba'})}}).getContent()`));
+  afirmar('estado ' + st + ' se acepta', r.ok === true, r);
+}
 const atCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendanceCurso',grupo:'1004',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('asistencia del curso devuelve fecha como texto', atCurso.length >= 1 && atCurso[0].fecha === '2027-02-10', atCurso);
 const notasCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getGrades',grupo:'1004',periodo:'1',pwd:'clave-prueba'})}}).getContent()`));

@@ -34,7 +34,8 @@ const HOJAS = {
   Actividades:  ['Curso', 'Periodo', 'Categoria', 'Actividad'],
   Log:          ['Fecha', 'Acción', 'Curso', 'Detalle']
 };
-const ESTADOS_ASISTENCIA = ['P', 'A', 'E', 'J'];  // presente, ausente, excusa, justificada
+// Los mismos de GestiónQM: presente, ausente, retardo (tardanza), justificada, evasión
+const ESTADOS_ASISTENCIA = ['P', 'A', 'T', 'J', 'E'];
 
 // ═══ LIBRO DEL AÑO ═══════════════════════════════════════════
 

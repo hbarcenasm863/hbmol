@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--navy:#1a2e5a;--navy2:#243870;--cyan:#7dd3fc;--bg:#f4f6fb;--surf:#fff;--bord:#e2e8f2;
-  --txt:#1e293b;--mut:#64748b;--ok:#16a34a;--warn:#c2410c;--err:#b91c1c;--vio:#6d28d9;--side:232px}
+  --txt:#1e293b;--mut:#64748b;--ok:#16a34a;--warn:#c2410c;--err:#b91c1c;--vio:#6d28d9;--eva:#0e7490;--side:232px}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--txt);-webkit-tap-highlight-color:transparent}
 button,input,select,textarea{font:inherit}
@@ -69,7 +69,8 @@ input[type=text],input[type=date],input[type=password],select{min-width:0}
 .marcas button{width:44px;height:40px;border-radius:10px;border:1px solid var(--bord);background:#fff;font-weight:700;cursor:pointer;color:var(--txt)}
 .marcas button.on[data-e=P]{background:var(--ok);color:#fff;border-color:var(--ok)}
 .marcas button.on[data-e=A]{background:var(--err);color:#fff;border-color:var(--err)}
-.marcas button.on[data-e=E]{background:var(--warn);color:#fff;border-color:var(--warn)}
+.marcas button.on[data-e=T]{background:var(--warn);color:#fff;border-color:var(--warn)}
+.marcas button.on[data-e=E]{background:var(--eva);color:#fff;border-color:var(--eva)}
 .marcas button.on[data-e=J]{background:var(--vio);color:#fff;border-color:var(--vio)}
 .tabla-wrap{overflow:auto;max-height:70vh;border:1px solid var(--bord);border-radius:12px;background:#fff}
 table{border-collapse:separate;border-spacing:0;font-size:.9rem}
@@ -78,7 +79,7 @@ th{background:#f8fafc;color:var(--navy);font-weight:600;padding:8px 10px;positio
 th.sticky,td.sticky{position:sticky;left:0;z-index:1;text-align:left;min-width:190px;max-width:260px;padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 th.sticky{z-index:3}
 td.cel{text-align:center;min-width:44px;height:38px;cursor:pointer;user-select:none;font-weight:700}
-td.cel[data-e=P]{color:var(--ok)} td.cel[data-e=A]{color:var(--err)} td.cel[data-e=E]{color:var(--warn)} td.cel[data-e=J]{color:var(--vio)}
+td.cel[data-e=P]{color:var(--ok)} td.cel[data-e=A]{color:var(--err)} td.cel[data-e=T]{color:var(--warn)} td.cel[data-e=E]{color:var(--eva)} td.cel[data-e=J]{color:var(--vio)}
 td.cel:hover{background:#eef6ff}
 td.resumen{text-align:center;font-variant-numeric:tabular-nums;padding:0 10px;white-space:nowrap}
 
@@ -180,7 +181,7 @@ th.act{min-width:110px}
         </div>
         <div class="card" id="vistaAsistDia"><div class="lista" id="listaAsistencia"></div></div>
         <div id="vistaAsistTabla" class="hidden"></div>
-        <div class="muted">P presente · A ausente · E excusa · J justificada. En la tabla, toca una celda para cambiar su estado.</div>
+        <div class="muted">P presente · A ausente · T retardo · J justificada · E evasión. En la tabla, toca una celda para cambiar su estado.</div>
       </section>
 
       <!-- NOTAS -->
@@ -474,7 +475,7 @@ function renderAsistencia() {
     lista.innerHTML = act.map(e => `
       <div class="fila">
         <span class="nom">${escapar(e.nombre)}</span>
-        <div class="marcas">${['P','A','E','J'].map(s =>
+        <div class="marcas">${['P','A','T','J','E'].map(s =>
           `<button data-e="${s}" class="${marcas[e.id]===s?'on':''}" onclick="marcar('${e.id}','${s}')">${s}</button>`).join('')}
         </div>
       </div>`).join('');
@@ -496,7 +497,7 @@ async function todosPresentes() {
   const pendientes = activos().filter(e => marcas[e.id] !== 'P');
   for (const e of pendientes) { await marcar(e.id, 'P'); }
 }
-const CICLO = {'': 'P', 'P': 'A', 'A': 'E', 'E': 'J', 'J': 'P'};
+const CICLO = {'': 'P', 'P': 'A', 'A': 'T', 'T': 'J', 'J': 'E', 'E': 'P'};
 async function celdaHistorica(id, f) {
   const actual = (historial.mapa[id] || {})[f] || '';
   const nuevo = CICLO[actual];

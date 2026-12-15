@@ -20,7 +20,9 @@ Es la evolución de dos herramientas separadas que hoy usan libros distintos
 - [x] Documento de diseño y modelo de datos (`docs/DISEÑO.md`)
 - [x] Backend unificado en Apps Script: router, libro por año, estudiantes, asistencia y notas (`backend/Code.gs`, sin probar aún en Apps Script)
 - [x] Frontend PWA unificado (`web/`: asistencia, notas y estudiantes; sin probar contra Apps Script aún)
-- [ ] Migración de datos desde los libros actuales
+- [x] Estados de asistencia iguales a GestiónQM (P, A, T, J, E)
+- [x] Reglas de trabajo con IA y historial (`CLAUDE.md`, `HISTORIAL_CAMBIOS.md`)
+- [ ] Traslados, fechas de periodos, nivelación, informes, año nuevo y varios docentes: ver [docs/ESTADO_VS_PLAN.md](docs/ESTADO_VS_PLAN.md)
 - [ ] Pruebas en Android real
 
 ## Estructura prevista
