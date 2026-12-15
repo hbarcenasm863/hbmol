@@ -725,6 +725,102 @@ function transferStudent(estudianteId, cursoDestino, fecha, movimientos) {
   } finally { lock.releaseLock(); }
 }
 
+// ═══ PORTAL DE CONSULTA (estudiantes y acudientes) ═══════════
+// Público, sin contraseña: se entra con el código de 6 caracteres. Para que
+// nadie pueda probar códigos al azar: 30 consultas fallidas en 10 minutos
+// bloquean el portal 10 minutos, y "código inexistente" y "portal bloqueado"
+// responden lo mismo (PLAN_2027 §13.3). Solo devuelve datos del propio
+// estudiante, con el nombre abreviado. Los datos se leen en vivo del libro.
+const CONS_MAX_FALLOS = 30;
+const CONS_VENTANA_S = 600;
+const CONS_BLOQUEO_S = 600;
+const CODIGO_VALIDO = /^[2-9A-HJ-NP-Z]{6}$/;
+
+function nombreAbreviado_(nombre) {
+  const n = limpiarTexto_(nombre);
+  if (n.indexOf(',') >= 0) {                       // "APELLIDOS, Nombres"
+    const partes = n.split(',');
+    const ap = limpiarTexto_(partes[0]);
+    return limpiarTexto_(partes[1]) + (ap ? ' ' + ap.charAt(0).toUpperCase() + '.' : '');
+  }
+  const p = n.split(' ');
+  return p.length > 1 ? p[0] + ' ' + p[p.length - 1].charAt(0).toUpperCase() + '.' : n;
+}
+
+function unDecimal_(x) { return Math.floor(x * 10 + 1e-7) / 10; }
+
+function consultarCodigo(codigo) {
+  const cache = CacheService.getScriptCache();
+  const noEncontrado = { error: 'no_encontrado' };
+  if (cache.get('cons_bloqueo')) return noEncontrado;
+  const c = String(codigo || '').toUpperCase().replace(/[\s-]/g, '');
+  const est = CODIGO_VALIDO.test(c) ? filas_('Estudiantes').find(function (f) {
+    return String(f[3]).toUpperCase() === c && f[4] !== false && f[4] !== 'NO';
+  }) : null;
+  if (!est) {
+    const fallos = Number(cache.get('cons_fallos') || 0) + 1;
+    if (fallos >= CONS_MAX_FALLOS) {
+      cache.put('cons_bloqueo', '1', CONS_BLOQUEO_S);
+      cache.remove('cons_fallos');
+      registrar_('consulta_bloqueada', '', fallos + ' códigos fallidos en ' + (CONS_VENTANA_S / 60) + ' min');
+    } else {
+      cache.put('cons_fallos', String(fallos), CONS_VENTANA_S);
+    }
+    return noEncontrado;
+  }
+  const idEst = String(est[0]), cursoEst = String(est[1]);
+  const periodos = leerPeriodos_(libro_());
+  const listaPer = periodos.length ? periodos : ['1', '2', '3'].map(function (n) { return { periodo: n, nombre: 'Periodo ' + n, desde: '', hasta: '' }; });
+  const grupos = getGrupos().filter(function (g) { return same_(g.curso, cursoEst) && g.activo; });
+  const cats = filas_('Categorias'), acts = filas_('Actividades');
+  const notas = filas_('Notas').filter(function (f) { return same_(f[2], idEst); });
+  const asis = filas_('Asistencia').filter(function (f) { return same_(f[2], idEst); });
+
+  const asignaturas = grupos.map(function (g) {
+    const porPeriodo = listaPer.map(function (per) {
+      const valor = {};
+      notas.forEach(function (f) { if (same_(f[0], g.id) && same_(f[1], per.periodo)) valor[String(f[3])] = Number(f[4]); });
+      let suma = 0, peso = 0;
+      const categorias = cats.filter(function (f) { return same_(f[0], g.id) && same_(f[1], per.periodo); }).map(function (f) {
+        const nombreCat = String(f[2]), pesoCat = Number(f[3]);
+        const actividades = acts.filter(function (a) { return same_(a[0], g.id) && same_(a[1], per.periodo) && same_(a[2], nombreCat); })
+          .map(function (a) { const k = String(a[3]); return { nombre: k, nota: k in valor ? valor[k] : null }; });
+        const vals = actividades.filter(function (a) { return a.nota !== null; }).map(function (a) { return a.nota; });
+        const prom = vals.length ? vals.reduce(function (x, y) { return x + y; }, 0) / vals.length : null;
+        if (prom !== null) { suma += prom * pesoCat; peso += pesoCat; }
+        return { nombre: nombreCat, peso: pesoCat, promedio: prom === null ? null : unDecimal_(prom), actividades: actividades };
+      });
+      const cuenta = { clases: 0, asistencias: 0, inasistencias: 0, retardos: 0, justificadas: 0, evasiones: 0 };
+      asis.forEach(function (f) {
+        if (!same_(f[0], g.id)) return;
+        const fecha = fechaTexto_(f[1]);
+        if (per.desde && per.hasta && (fecha < per.desde || fecha > per.hasta)) return;
+        if (!(per.desde && per.hasta) && listaPer.length > 1) return;   // sin fechas no se puede repartir por periodo
+        cuenta.clases++;
+        const e = String(f[3]);
+        if (e === 'P') cuenta.asistencias++; else if (e === 'A') cuenta.inasistencias++;
+        else if (e === 'T') cuenta.retardos++; else if (e === 'J') cuenta.justificadas++; else if (e === 'E') cuenta.evasiones++;
+      });
+      return {
+        periodo: per.periodo, categorias: categorias,
+        definitiva: peso > 0 ? unDecimal_(suma / peso) : null,
+        asistencia: (per.desde && per.hasta) || listaPer.length === 1 ? cuenta : null
+      };
+    });
+    const defs = porPeriodo.map(function (p) { return p.definitiva; }).filter(function (d) { return d !== null; });
+    return {
+      asignatura: g.asignatura || 'Asignatura', periodos: porPeriodo,
+      promedio: defs.length ? unDecimal_(defs.reduce(function (x, y) { return x + y; }, 0) / defs.length) : null
+    };
+  });
+  return {
+    ok: true,
+    estudiante: { nombre: nombreAbreviado_(est[2]), curso: cursoEst },
+    anio: anioActual_(), periodos: listaPer, asignaturas: asignaturas,
+    consultado: Utilities.formatDate(new Date(), ZONA, 'yyyy-MM-dd HH:mm')
+  };
+}
+
 // ═══ ROUTER ══════════════════════════════════════════════════
 
 // Lecturas y escrituras van por POST: la contraseña viaja en el cuerpo, no en la URL.
@@ -736,6 +832,11 @@ function doGet(e) {
 function doPost(e) {
   let body = {};
   try { body = JSON.parse(e.postData.contents || '{}'); } catch (err) { return responder_({ error: 'json' }); }
+  // Única acción pública: la consulta por código del estudiante (no usa la contraseña).
+  if (body.action === 'consultar') {
+    try { return responder_(consultarCodigo(body.codigo)); }
+    catch (err) { return responder_({ error: 'servidor' }); }
+  }
   const estado = autenticado_(body.pwd);
   if (estado !== 'ok') return responder_({ error: estado });
   try {

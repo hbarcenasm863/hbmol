@@ -214,6 +214,24 @@ const mat = libros[libroId].hojas['Matriculas'].datos;
 afirmar('el cambio queda en la hoja Matriculas', mat.length === 2 && mat[1][1] === '1004' && mat[1][2] === '1005' && mat[1][3] === '2027-05-03', mat);
 afirmar('la asistencia anterior se queda en su curso', run(`getAttendanceCurso('${idFisica}')`).length === 1);
 
+
+// ── Portal de consulta por código (público) ──
+const filaAna = libros[libroId].hojas['Estudiantes'].datos.find(f => f[0] === idAna);
+const codAna = String(filaAna[3]);
+const inactiva = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna}'})}}).getContent()`));
+afirmar('un estudiante inactivo no aparece en el portal', inactiva.error === 'no_encontrado', inactiva);
+run(`setStudentActive('${idAna}', true)`);
+const cons = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna.toLowerCase().slice(0,3)}-${codAna.slice(3)}'})}}).getContent()`));
+afirmar('consulta sin contraseña con el código (sin importar mayúsculas ni guion)', cons.ok === true && cons.estudiante.curso === '1005', cons);
+afirmar('la consulta muestra el nombre abreviado, no el completo', cons.estudiante.nombre === 'Ana P.', cons.estudiante.nombre);
+const consQ = cons.asignaturas.find(a => a.asignatura.toLowerCase() === 'química');
+const p1 = consQ && consQ.periodos.find(p => p.periodo === '1');
+afirmar('la consulta trae las notas por categoría y la definitiva del periodo', p1 && p1.definitiva !== null && p1.categorias.some(c => c.actividades.some(a => a.nombre === 'Taller 1' && a.nota === 3.8)), p1);
+afirmar('la consulta usa los periodos del año', cons.periodos.length === 4, cons.periodos.map(p => p.nombre));
+afirmar('la consulta no devuelve IDs internos ni el nombre completo', !JSON.stringify(cons).includes(idAna) && !JSON.stringify(cons).includes('Pérez'));
+const noExiste = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'ZZZZZZ'})}}).getContent()`));
+afirmar('código inexistente responde no_encontrado', noExiste.error === 'no_encontrado', noExiste);
+
 // Límite de intentos: 10 fallos bloquean; ni la clave correcta entra durante el bloqueo
 const fallidos = [];
 for (let i = 0; i < 9; i++) fallidos.push(run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'mal'})}}).getContent()`));
@@ -224,6 +242,13 @@ const bloqueada = run(`doPost({postData:{contents:JSON.stringify({action:'getStu
 afirmar('con bloqueo activo, ni la clave correcta entra', bloqueada.includes('demasiados_intentos'), bloqueada);
 const doGetRes = run(`doGet({parameter:{}}).getContent()`);
 afirmar('doGet ya no devuelve datos (solo estado)', !doGetRes.includes('nombre') && doGetRes.includes('HBMol'), doGetRes);
+
+
+// Bloqueo del portal: 30 códigos fallidos bloquean, y el bloqueo responde igual que un código inexistente
+for (let i = 0; i < 29; i++) run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'XXXXX${i % 10}'})}}).getContent()`);
+const trasBloqueo = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna}'})}}).getContent()`));
+afirmar('con el portal bloqueado, un código válido responde igual que uno inexistente', trasBloqueo.error === 'no_encontrado', trasBloqueo);
+afirmar('el bloqueo del portal queda en el Log', libros[libroId].hojas['Log'].datos.some(f => f[1] === 'consulta_bloqueada'));
 
 
 console.log(fallos ? `\n${fallos} prueba(s) fallaron` : '\nTodas las pruebas pasaron');

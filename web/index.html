@@ -30,6 +30,11 @@ button,input,select,textarea{font:inherit}
 .sidebar{background:var(--navy);color:#fff;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;padding:14px 10px;overflow-y:auto}
 .brand{font-weight:800;font-size:1.25rem;letter-spacing:.02em;padding:4px 8px 14px;color:#fff}
 .brand small{display:block;color:var(--cyan);font-weight:500;font-size:.72rem;letter-spacing:0}
+.brand{display:flex;align-items:center;gap:10px}
+.brand img{width:38px;height:38px;border-radius:9px;flex:none}
+.login-logo{width:96px;height:96px;border-radius:22px;margin:0 auto 12px;display:block;box-shadow:0 6px 18px rgba(26,46,90,.3)}
+.login-consulta{display:block;margin-top:14px;font-size:.86rem;color:#0b7192;text-decoration:none}
+.login-consulta:hover{text-decoration:underline}
 .sec-t{font-size:.68rem;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;padding:12px 8px 6px}
 .cbtn,.mbtn{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:#e2e8f0;text-align:left;padding:9px 10px;border-radius:10px;cursor:pointer;min-height:40px}
 .cbtn:hover,.mbtn:hover{background:rgba(255,255,255,.07)}
@@ -157,18 +162,20 @@ th.act{min-width:110px}
 <!-- LOGIN -->
 <section id="vLogin" class="hidden">
   <div class="login">
+    <img src="icon-192.png" alt="" class="login-logo">
     <h1>HBMol</h1>
     <div class="sub">Asistencia y notas</div>
     <input type="password" id="pwd" placeholder="Contraseña" autocomplete="current-password">
     <button class="btn" style="width:100%" onclick="entrar()">Entrar</button>
     <div class="msg" id="msgLogin"></div>
+    <a class="login-consulta" href="consulta.html">¿Eres estudiante o acudiente? Consulta las notas con tu código →</a>
   </div>
 </section>
 
 <!-- APLICACIÓN -->
 <section id="vApp" class="hidden">
   <aside class="sidebar">
-    <div class="brand">HBMol<small>Gestión de asistencia y notas</small></div>
+    <div class="brand"><img src="icon-192.png" alt=""><div>HBMol<small>Gestión de asistencia y notas</small></div></div>
     <div class="sec-t">Cursos</div>
     <div id="listaCursos"></div>
     <div class="sec-t">Módulos</div>

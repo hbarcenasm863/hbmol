@@ -2,6 +2,19 @@
 
 Constancia de cada sesión de trabajo (numeral 3.9 de la Directiva 002 de 2026). La más reciente va primero.
 
+## 2026-12-15 · Claude Code (sesión en la nube), tercera parte
+
+**Qué se hizo**
+- **Portal de consulta** (`web/consulta.html`): estudiantes y acudientes entran con el código de 6 caracteres, sin contraseña, y ven en vivo las notas por categoría y actividad, la nota de cada periodo, el promedio de los periodos y la asistencia en números (asistencias, inasistencias, retardos, evasiones y justificadas). Muestra el nombre abreviado y nunca IDs internos. Treinta códigos fallidos en 10 minutos bloquean el portal 10 minutos; el bloqueo responde igual que un código inexistente y queda en el `Log` (§13.3). Un estudiante inactivo no aparece.
+- **Logo de HBMol** en el inicio de sesión, la barra lateral y el portal, y un enlace al portal desde el inicio de sesión.
+- Comparación completa con GestiónQM y lista de mejoras en `docs/ESTADO_VS_PLAN.md`.
+
+**Datos usados:** solo datos inventados.
+
+**Pendiente de revisión del docente**
+- Pegar `backend/Code.gs` en Apps Script y publicar una nueva versión: sin eso, el portal responde «no encontramos ese código».
+- Decidir si el portal muestra también las observaciones del docente.
+
 ## 2026-12-15 · Claude Code (sesión en la nube), segunda parte
 
 **Qué se hizo** (pedido del docente: periodos al crear cursos, dos asignaturas por curso y revisión de notas al cambiar de curso)

@@ -22,6 +22,7 @@ Es la evolución de dos herramientas separadas que hoy usan libros distintos
 - [x] Frontend PWA unificado (`web/`: asistencia, notas y estudiantes; sin probar contra Apps Script aún)
 - [x] Estados de asistencia iguales a GestiónQM (P, A, T, J, E)
 - [x] Reglas de trabajo con IA y historial (`CLAUDE.md`, `HISTORIAL_CAMBIOS.md`)
+- [x] Portal de consulta por código para estudiantes y acudientes (`web/consulta.html`)
 - [ ] Traslados, fechas de periodos, nivelación, informes, año nuevo y varios docentes: ver [docs/ESTADO_VS_PLAN.md](docs/ESTADO_VS_PLAN.md)
 - [ ] Pruebas en Android real
 
