@@ -665,9 +665,57 @@ function correrUnAnio_(iso) {
   return a + '-' + md;
 }
 
+// Rango con el que se cuenta la asistencia de cada periodo, aunque falten fechas:
+// · inicio: la fecha «desde», o el día siguiente al fin del periodo anterior
+//   (el primer periodo empieza el 1 de enero);
+// · fin: la fecha «hasta», o el día anterior al inicio del siguiente.
+// El primer periodo sin fin es el periodo «en curso» y cuenta hasta hoy.
+// Los periodos posteriores todavía no tienen rango.
+function sumarDias_(iso, n) {
+  const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function hoyISO_() { return Utilities.formatDate(new Date(), ZONA, 'yyyy-MM-dd'); }
+function periodosEfectivos_(periodos) {
+  const res = [];
+  let finAnterior = null, hayEnCurso = false;
+  periodos.forEach(function (p, k) {
+    let inicio = p.desde || (finAnterior ? sumarDias_(finAnterior, 1) : (k === 0 ? anioActual_() + '-01-01' : ''));
+    const sig = periodos[k + 1];
+    let fin = p.hasta || (sig && sig.desde ? sumarDias_(sig.desde, -1) : '');
+    let enCurso = false;
+    if (inicio && !fin && !hayEnCurso) { fin = '9999-12-31'; enCurso = true; hayEnCurso = true; }
+    if (!fin) inicio = '';          // sin fin y no es el periodo en curso: todavía sin rango
+    if (!inicio) fin = '';
+    res.push({ periodo: p.periodo, nombre: p.nombre, desde: p.desde, hasta: p.hasta, inicio: inicio, fin: fin, enCurso: enCurso });
+    finAnterior = enCurso ? null : (fin || null);
+  });
+  return res;
+}
+
+// «Fin de periodo»: marca hoy como último día del periodo. Si no tenía inicio,
+// se completa con el calculado; el periodo siguiente empieza mañana si no tenía fecha.
+function finPeriodo(periodo) {
+  let lista = leerPeriodos_(libro_());
+  if (!lista.length) lista = periodosAnio_();
+  const k = lista.findIndex(function (p) { return same_(p.periodo, periodo); });
+  if (k < 0) return { error: 'periodo_no_existe' };
+  const hoy = hoyISO_();
+  const ef = periodosEfectivos_(lista)[k];
+  const p = lista[k];
+  if (!p.desde && ef.inicio) p.desde = ef.inicio;
+  if (p.desde && p.desde > hoy) return { error: 'periodo_no_ha_empezado' };
+  p.hasta = hoy;
+  for (let j = k + 1; j < lista.length; j++) if (lista[j].hasta && lista[j].hasta <= hoy) return { error: 'periodos_cruzados', periodo: j + 1 };
+  if (lista[k + 1] && !lista[k + 1].desde) lista[k + 1].desde = sumarDias_(hoy, 1);
+  const r = savePeriodos(lista);
+  if (r.ok) registrar_('fin_periodo', '', 'periodo ' + periodo + ' hasta ' + hoy);
+  return r;
+}
+
 function getPeriodos() {
   const actuales = leerPeriodos_(libro_());
-  if (actuales.length) return { periodos: actuales, propuesta: false };
+  if (actuales.length) return { periodos: actuales, propuesta: false, efectivos: periodosEfectivos_(actuales) };
   const anterior = String(Number(anioActual_()) - 1);
   const idAnterior = PropertiesService.getScriptProperties().getProperty(PREFIJO_LIBRO + anterior);
   if (idAnterior) {
@@ -682,17 +730,21 @@ function getPeriodos() {
   return { propuesta: true, periodos: ['1', '2', '3'].map(function (n) { return { periodo: n, nombre: 'Periodo ' + n, desde: '', hasta: '' }; }) };
 }
 
-// Guarda los periodos del año: entre 1 y 6, con fechas, sin cruzarse y en orden.
-// No deja quitar un periodo que ya tenga notas.
+// Guarda los periodos del año: entre 1 y 6. Las fechas son opcionales: si
+// faltan, se usa el botón «Fin de periodo» (finPeriodo). Las que estén deben ir
+// en orden y sin cruzarse. No deja quitar un periodo que ya tenga notas.
 function savePeriodos(lista) {
   if (!Array.isArray(lista) || !lista.length || lista.length > MAX_PERIODOS) return { error: 'periodos_cantidad' };
   const filas = [];
+  let ultima = '';            // última fecha escrita (para revisar el orden)
   for (let i = 0; i < lista.length; i++) {
     const p = lista[i] || {};
     const desde = String(p.desde || ''), hasta = String(p.hasta || '');
-    if (!ISO_FECHA.test(desde) || !ISO_FECHA.test(hasta)) return { error: 'periodo_sin_fechas', periodo: i + 1 };
-    if (desde > hasta) return { error: 'periodo_fechas_invertidas', periodo: i + 1 };
-    if (i > 0 && desde <= filas[i - 1][3]) return { error: 'periodos_cruzados', periodo: i + 1 };
+    if ((desde && !ISO_FECHA.test(desde)) || (hasta && !ISO_FECHA.test(hasta))) return { error: 'periodo_fecha_invalida', periodo: i + 1 };
+    if (desde && hasta && desde > hasta) return { error: 'periodo_fechas_invertidas', periodo: i + 1 };
+    if (desde && ultima && desde <= ultima) return { error: 'periodos_cruzados', periodo: i + 1 };
+    if (hasta && ultima && hasta <= ultima && !desde) return { error: 'periodos_cruzados', periodo: i + 1 };
+    if (hasta) ultima = hasta; else if (desde) ultima = desde;
     filas.push([String(i + 1), limpiarTexto_(p.nombre) || ('Periodo ' + (i + 1)), desde, hasta]);
   }
   const conNotas = {};
@@ -887,16 +939,17 @@ function consultarCodigo(codigo) {
   const listaPer = periodos.length ? periodos : ['1', '2', '3'].map(function (n) { return { periodo: n, nombre: 'Periodo ' + n, desde: '', hasta: '' }; });
   const grupos = getGrupos().filter(function (g) { return same_(g.curso, cursoEst) && g.activo; });
   const asis = filas_('Asistencia').filter(function (f) { return same_(f[2], idEst); });
+  const efectivos = periodosEfectivos_(listaPer);
   const asignaturas = grupos.map(function (g) {
     const r = resumenGrupo_(g.id, listaPer, idEst)[idEst];
     const porPeriodo = r.periodos.map(function (pr, k) {
-      const per = listaPer[k];
+      const per = efectivos[k];
       const cuenta = { clases: 0, asistencias: 0, inasistencias: 0, retardos: 0, justificadas: 0, evasiones: 0 };
-      const conFechas = per.desde && per.hasta;
+      const conFechas = !!per.inicio;
       asis.forEach(function (f) {
         if (!same_(f[0], g.id)) return;
         const fecha = fechaTexto_(f[1]);
-        if (conFechas ? (fecha < per.desde || fecha > per.hasta) : listaPer.length > 1) return;
+        if (conFechas ? (fecha < per.inicio || fecha > per.fin) : listaPer.length > 1) return;
         cuenta.clases++;
         const e = String(f[3]);
         if (e === 'P') cuenta.asistencias++; else if (e === 'A') cuenta.inasistencias++;
@@ -971,7 +1024,8 @@ function getDatosInforme(grupoId) {
   const g = getGrupos().find(function (x) { return same_(x.id, grupoId); });
   if (!g) return { error: 'grupo_no_existe' };
   const periodos = periodosAnio_();
-  const conFechas = periodos.every(function (p) { return p.desde && p.hasta; });
+  const efectivos = periodosEfectivos_(periodos);
+  const conFechas = efectivos.some(function (p) { return p.inicio; });
   const estudiantes = getStudents(g.curso);
   const resumen = resumenGrupo_(g.id, periodos, null);
   const asis = {};
@@ -980,22 +1034,22 @@ function getDatosInforme(grupoId) {
     const id = String(f[2]), fecha = fechaTexto_(f[1]), e = String(f[3]);
     const a = (asis[id] = asis[id] || { anio: conteoVacio_(), periodos: {} });
     sumarEstado_(a.anio, e);
-    periodos.forEach(function (p) {
-      if (p.desde && p.hasta && fecha >= p.desde && fecha <= p.hasta) sumarEstado_(a.periodos[p.periodo] = a.periodos[p.periodo] || conteoVacio_(), e);
+    efectivos.forEach(function (p) {
+      if (p.inicio && fecha >= p.inicio && fecha <= p.fin) sumarEstado_(a.periodos[p.periodo] = a.periodos[p.periodo] || conteoVacio_(), e);
     });
   });
   const estructura = {};
   periodos.forEach(function (p) { estructura[p.periodo] = getCategorias(g.id, p.periodo); });
   return {
     grupo: { id: g.id, curso: g.curso, asignatura: g.asignatura, nombre: nombreGrupo_(g) },
-    periodos: periodos, asistenciaPorPeriodo: conFechas, estructura: estructura, cierres: getCierres(g.id),
+    periodos: efectivos, asistenciaPorPeriodo: conFechas, estructura: estructura, cierres: getCierres(g.id),
     config: getConfig(), anio: anioActual_(),
     estudiantes: estudiantes.map(function (e) {
       const r = resumen[e.id] || { periodos: periodos.map(function (p) { return { periodo: p.periodo, categorias: [], calculada: null, nivelacion: null, efectiva: null, ajustada: false, original: null }; }), acumulado: null };
       const a = asis[e.id] || { anio: conteoVacio_(), periodos: {} };
       return { id: e.id, nombre: e.nombre, codigo: e.codigo, activo: e.activo,
         periodos: r.periodos, acumulado: r.acumulado,
-        asistencia: { anio: a.anio, periodos: periodos.map(function (p) { return a.periodos[p.periodo] || (conFechas ? conteoVacio_() : null); }) } };
+        asistencia: { anio: a.anio, periodos: efectivos.map(function (p) { return p.inicio ? (a.periodos[p.periodo] || conteoVacio_()) : null; }) } };
     })
   };
 }
@@ -1086,6 +1140,7 @@ function doPost(e) {
         if (!body.confirmacion || body.confirmacion !== PropertiesService.getScriptProperties().getProperty('PASSWORD')) return responder_({ error: 'confirmacion_incorrecta' });
         return responder_(setCierre(body.grupo, body.periodo, body.cerrado));
       case 'getAcumulado':     return responder_(getAcumulado(body.grupo));
+      case 'finPeriodo':       return responder_(finPeriodo(body.periodo));
       case 'getPeriodos':      return responder_(getPeriodos());
       case 'savePeriodos':     return responder_(savePeriodos(body.periodos));
       case 'previewTransfer':  return responder_(previewTransfer(body.estudianteId, body.cursoDestino));

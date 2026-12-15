@@ -2,6 +2,18 @@
 
 Constancia de cada sesión de trabajo (numeral 3.9 de la Directiva 002 de 2026). La más reciente va primero.
 
+## 2026-12-15 · Claude Code (sesión en la nube), quinta parte
+
+**Qué se hizo** (pedido del docente: «fechas de periodo o algo donde pueda clickear fin de periodo»)
+- **Periodos:** las fechas de inicio y fin son opcionales. El inicio que falta es el día siguiente al fin del periodo anterior (o el 1 de enero) y el fin que falta es la víspera del siguiente. El primer periodo sin fin está «en curso» hasta hoy.
+- **Botón «🏁 Fin de periodo (hoy)»** en Cursos → Periodos: cierra el periodo en curso con la fecha de hoy y el siguiente empieza mañana. Informes, boletines y portal cuentan la asistencia con esos rangos.
+- En GestiónQM se hizo lo mismo, y además Notas y Asistencia comparten una sola lista de estudiantes con código único desde 2027.
+
+**Datos usados:** solo datos inventados.
+
+**Pendiente de revisión del docente**
+- Pegar `backend/Code.gs` en Apps Script y publicar una nueva versión.
+
 ## 2026-12-15 · Claude Code (sesión en la nube), cuarta parte
 
 **Qué se hizo** (pedido del docente: «agrega todo lo que falte para HBMol»)
