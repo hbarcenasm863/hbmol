@@ -108,7 +108,7 @@ const CSS_DOC = `
 .hoja tr.tot td{background:#1a2e5a;color:#fff;font-weight:700}
 .hoja tr.alerta td{background:#fff5f5}
 .hoja .chip{display:inline-block;border-radius:4px;padding:1px 7px;font-weight:700;min-width:34px;text-align:center}
-.hoja .tach{text-decoration:line-through;color:#94a3b8;font-size:11px;margin-right:3px}
+.hoja td.niv{background:#faf5ff}.hoja th.sub{font-size:9.5px;padding:3px 5px;background:#243870}
 .hoja .conteo{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:6px 0}
 .hoja .conteo div{border:1px solid #e2e8f2;border-radius:7px;text-align:center;padding:5px}
 .hoja .conteo b{display:block;font-size:16px}.hoja .conteo span{font-size:9.5px;text-transform:uppercase;color:#64748b}
@@ -226,11 +226,26 @@ function textoResultadoAnio(e, d) {
   if (t.inasistencias || t.evasiones) fr.push(`En el año registra ${t.inasistencias} inasistencia${t.inasistencias !== 1 ? 's' : ''}` + (t.evasiones ? ` y ${t.evasiones} evasi${t.evasiones !== 1 ? 'ones' : 'ón'}` : '') + '.');
   return fr.map(f => `<p>${f}</p>`).join('');
 }
+// Nota que cuenta, sin tachados: la marca N (nivelación) o * (Art. 28.5) dice de dónde sale.
 function celdaEfectiva(p) {
   if (p.efectiva === null) return '—';
-  if (p.ajustada) return `<span class="tach">${d1(p.original)}</span>${chip(3)}<sup>*</sup>`;
-  if (p.nivelacion !== null) return `<span class="tach">${d1(p.calculada)}</span>${chip(p.efectiva)}<sup>N</sup>`;
-  return chip(p.efectiva);
+  return chip(p.efectiva) + (p.ajustada ? '<sup>*</sup>' : p.nivelacion !== null ? '<sup>N</sup>' : '');
+}
+// Cada periodo en dos casillas: la nota real (calculada) y la nivelada.
+// «Nivelada» lleva la nota de nivelación (N) o el 3.0 del Art. 28.5 (*); vacía si no aplica.
+// anual = false: en un informe del periodo no se aplica el Art. 28.5.
+function celdasRealNivelada(p, anual) {
+  const real = p.calculada === null ? '—' : chip(p.calculada);
+  let niv = '';
+  if (anual && p.ajustada) niv = chip(3) + '<sup>*</sup>';
+  else if (p.nivelacion !== null) niv = chip(p.nivelacion) + '<sup>N</sup>';
+  return `<td class="n">${real}</td><td class="n niv">${niv}</td>`;
+}
+function cabeceraRealNivelada(periodos) {
+  return {
+    fila1: periodos.map(p => `<th class="n" colspan="2">${escapar(p.nombre)}</th>`).join(''),
+    fila2: periodos.map(() => '<th class="n sub">Real</th><th class="n sub">Nivelada</th>').join('')
+  };
 }
 function hojaFinal(d, e, obs) {
   const c = d.config || {};
@@ -271,15 +286,15 @@ function hojaGrupoPeriodo(d, k) {
   const filas = est.map((e, i) => {
     const p = e.periodos[k], a = e.asistencia.periodos[k];
     const np = notaPeriodo(p);
-    return `<tr class="${np !== null && np < 3 ? 'alerta' : ''}"><td class="n">${i + 1}</td><td>${escapar(e.nombre)}</td><td class="n">${p.nivelacion !== null ? `<span class="tach">${d1(p.calculada)}</span>${chip(np)}<sup>N</sup>` : chip(np)}</td><td>${np === null ? '—' : nivelDe(np).t}</td>
+    return `<tr class="${np !== null && np < 3 ? 'alerta' : ''}"><td class="n">${i + 1}</td><td>${escapar(e.nombre)}</td>${celdasRealNivelada(p, false)}<td>${np === null ? '—' : nivelDe(np).t}</td>
       <td class="n">${a ? a.asistencias : '—'}</td><td class="n">${a ? a.inasistencias : '—'}</td><td class="n">${a ? a.retardos : '—'}</td><td class="n">${a ? a.evasiones : '—'}</td></tr>`;
   }).join('');
   return `<div class="hoja">${encabezado(d, 'Informe de grupo · ' + per.nombre, badge(r.prom === null ? null : Math.floor(r.prom * 10 + 1e-7) / 10, 'Promedio'))}
     ${ficha([['Curso', d.grupo.nombre], ['Periodo', per.nombre], ['Estudiantes', est.length], ['Aprobando', r.aprob + ' de ' + r.con], ['Docente', c.docente || '—']])}
     <h4>1. Distribución por desempeño</h4>${tablaNiveles(r)}
     <h4>2. Detalle por estudiante</h4>
-    <table><thead><tr><th class="n">#</th><th>Estudiante</th><th class="n">Nota</th><th>Desempeño</th><th class="n">Asis.</th><th class="n">Inas.</th><th class="n">Ret.</th><th class="n">Eva.</th></tr></thead><tbody>${filas}</tbody></table>
-    <p class="nota-p">N = nivelado (cuenta la nivelación). Filas resaltadas: nota del periodo menor a 3.0. Asis./Inas./Ret./Eva. = asistencias, inasistencias, retardos y evasiones del periodo.</p>
+    <table><thead><tr><th class="n">#</th><th>Estudiante</th><th class="n">Real</th><th class="n">Nivelada</th><th>Desempeño</th><th class="n">Asis.</th><th class="n">Inas.</th><th class="n">Ret.</th><th class="n">Eva.</th></tr></thead><tbody>${filas}</tbody></table>
+    <p class="nota-p">Real = nota calculada del periodo. Nivelada = nota de la nivelación (N), que es la que cuenta. Filas resaltadas: nota del periodo menor a 3.0. Asis./Inas./Ret./Eva. = asistencias, inasistencias, retardos y evasiones del periodo.</p>
     <h4>3. Observaciones del director de grupo</h4><div class="obs">&nbsp;</div>
     ${firmas({ nombre: '', rol: 'Director de grupo' }, { nombre: c.docente, rol: 'Docente' })}${pie()}</div>`;
 }
@@ -288,7 +303,7 @@ function hojaFinalCurso(d) {
   const r = resumenNotas(est.map(e => e.acumulado));
   const filas = est.map((e, i) => {
     const t = e.asistencia.anio;
-    return `<tr class="${e.acumulado !== null && e.acumulado < 3 ? 'alerta' : ''}"><td class="n">${i + 1}</td><td>${escapar(e.nombre)}</td>${e.periodos.map(p => `<td class="n">${celdaEfectiva(p)}</td>`).join('')}
+    return `<tr class="${e.acumulado !== null && e.acumulado < 3 ? 'alerta' : ''}"><td class="n">${i + 1}</td><td>${escapar(e.nombre)}</td>${e.periodos.map(p => celdasRealNivelada(p, true)).join('')}
       <td class="n"><b>${d1(e.acumulado)}</b></td><td class="n">${t.inasistencias}</td><td class="n">${t.evasiones}</td>
       <td>${e.acumulado === null ? '—' : e.acumulado >= 3 ? 'Aprobó' : 'Debe sustentar'}</td></tr>`;
   }).join('');
@@ -296,19 +311,20 @@ function hojaFinalCurso(d) {
     ${ficha([['Curso', d.grupo.nombre], ['Año', d.anio], ['Estudiantes', est.length], ['Aprobaron', r.aprob + ' de ' + r.con], ['Deben sustentar', r.reprob]])}
     <h4>1. Distribución por desempeño final</h4>${tablaNiveles(r)}
     <h4>2. Resultados por estudiante</h4>
-    <table><thead><tr><th class="n">#</th><th>Estudiante</th>${d.periodos.map(p => `<th class="n">${escapar(p.nombre)}</th>`).join('')}<th class="n">Final</th><th class="n">Inas.</th><th class="n">Eva.</th><th>Resultado</th></tr></thead><tbody>${filas}</tbody></table>
-    <p class="nota-p">N = nivelado. * = sube a 3.0 por el parágrafo 1 del Art. 28.5. Final = promedio de los periodos con notas, truncado a un decimal. Inas./Eva. = inasistencias y evasiones del año.</p>
+    <table><thead><tr><th class="n" rowspan="2">#</th><th rowspan="2">Estudiante</th>${cabeceraRealNivelada(d.periodos).fila1}<th class="n" rowspan="2">Final</th><th class="n" rowspan="2">Inas.</th><th class="n" rowspan="2">Eva.</th><th rowspan="2">Resultado</th></tr><tr>${cabeceraRealNivelada(d.periodos).fila2}</tr></thead><tbody>${filas}</tbody></table>
+    <p class="nota-p">Real = nota calculada. Nivelada: N = nota de la nivelación; * = sube a 3.0 por el parágrafo 1 del Art. 28.5. Cuando hay nota nivelada, es la que cuenta. Final = promedio de los periodos con notas, truncado a un decimal. Inas./Eva. = inasistencias y evasiones del año.</p>
     <h4>3. Observaciones de la comisión de evaluación</h4><div class="obs">&nbsp;</div>
     ${firmas({ nombre: '', rol: 'Director de grupo' }, { nombre: c.docente, rol: 'Docente' })}${pie()}</div>`;
 }
 function hojaSustentacion(d) {
   const c = d.config || {};
   const deben = activosDe(d).filter(e => e.acumulado !== null && e.acumulado < 3);
-  const filas = deben.map((e, i) => `<tr><td class="n">${i + 1}</td><td>${escapar(e.nombre)}</td>${e.periodos.map(p => `<td class="n">${celdaEfectiva(p)}</td>`).join('')}<td class="n"><b>${d1(e.acumulado)}</b></td></tr>`).join('');
+  const filas = deben.map((e, i) => `<tr><td class="n">${i + 1}</td><td>${escapar(e.nombre)}</td>${e.periodos.map(p => celdasRealNivelada(p, true)).join('')}<td class="n"><b>${d1(e.acumulado)}</b></td></tr>`).join('');
   return `<div class="hoja">${encabezado(d, 'Sustentación final ' + d.anio, '')}
     ${ficha([['Curso', d.grupo.nombre], ['Deben sustentar', deben.length], ['Docente', c.docente || '—']])}
     <h4>1. Estudiantes que deben presentar sustentación final</h4>
-    ${deben.length ? `<table><thead><tr><th class="n">#</th><th>Estudiante</th>${d.periodos.map(p => `<th class="n">${escapar(p.nombre)}</th>`).join('')}<th class="n">Acumulado</th></tr></thead><tbody>${filas}</tbody></table>` : '<p>Ningún estudiante debe presentar sustentación.</p>'}
+    ${deben.length ? `<table><thead><tr><th class="n" rowspan="2">#</th><th rowspan="2">Estudiante</th>${cabeceraRealNivelada(d.periodos).fila1}<th class="n" rowspan="2">Acumulado</th></tr><tr>${cabeceraRealNivelada(d.periodos).fila2}</tr></thead><tbody>${filas}</tbody></table>
+      <p class="nota-p">Real = nota calculada. Nivelada: N = nivelación; * = 3.0 por el parágrafo 1 del Art. 28.5.</p>` : '<p>Ningún estudiante debe presentar sustentación.</p>'}
     <h4>2. Regla</h4><div class="analisis"><p>Quien tenga <b>nota acumulada menor a 3.0</b> (promedio de los periodos, con igual peso cada uno) no logró los mínimos necesarios para la aprobación de la asignatura y debe presentarse a la <b>sustentación final</b>. Quien la apruebe obtendrá una nota de <b>3.0</b> (Art. 28.15).</p></div>
     ${firmas({ nombre: '', rol: 'Coordinación académica' }, { nombre: c.docente, rol: 'Docente' })}${pie()}</div>`;
 }
@@ -330,12 +346,12 @@ async function hojaCitaciones(d) {
 }
 function hojaActa(d) {
   const c = d.config || {}, est = activosDe(d);
-  const filas = est.map((e, i) => `<tr><td class="n">${i + 1}</td><td>${escapar(e.nombre)}</td><td class="n">${escapar(e.codigo || '')}</td>${e.periodos.map(p => `<td class="n">${d1(p.efectiva)}${p.ajustada ? '*' : ''}</td>`).join('')}
+  const filas = est.map((e, i) => `<tr><td class="n">${i + 1}</td><td>${escapar(e.nombre)}</td><td class="n">${escapar(e.codigo || '')}</td>${e.periodos.map(p => `<td class="n">${d1(p.calculada)}</td><td class="n niv">${p.ajustada ? '3.0*' : p.nivelacion !== null ? d1(p.nivelacion) + 'N' : ''}</td>`).join('')}
     <td class="n"><b>${d1(e.acumulado)}</b></td><td>${e.acumulado === null ? '—' : e.acumulado >= 3 ? 'Aprobó' : 'Sustentación'}</td><td class="firma"></td></tr>`).join('');
   return `<div class="hoja">${encabezado(d, 'Acta de notas ' + d.anio, '')}
     ${ficha([['Curso', d.grupo.nombre], ['Año', d.anio], ['Estudiantes', est.length], ['Docente', c.docente || '—']])}
-    <table><thead><tr><th class="n">#</th><th>Estudiante</th><th class="n">Código</th>${d.periodos.map(p => `<th class="n">${escapar(p.nombre)}</th>`).join('')}<th class="n">Final</th><th>Resultado</th><th>Firma del estudiante</th></tr></thead><tbody>${filas}</tbody></table>
-    <p class="nota-p">Notas con un decimal, truncadas. Cada periodo muestra la nota que cuenta (con nivelación y parágrafo 1 del Art. 28.5).</p>
+    <table><thead><tr><th class="n" rowspan="2">#</th><th rowspan="2">Estudiante</th><th class="n" rowspan="2">Código</th>${cabeceraRealNivelada(d.periodos).fila1}<th class="n" rowspan="2">Final</th><th rowspan="2">Resultado</th><th rowspan="2">Firma del estudiante</th></tr><tr>${cabeceraRealNivelada(d.periodos).fila2}</tr></thead><tbody>${filas}</tbody></table>
+    <p class="nota-p">Notas con un decimal, truncadas. Real = nota calculada. Nivelada: N = nivelación; * = 3.0 por el parágrafo 1 del Art. 28.5. Si hay nota nivelada, es la que cuenta.</p>
     ${firmas({ nombre: '', rol: 'Director de grupo' }, { nombre: c.docente, rol: 'Docente' })}${pie()}</div>`;
 }
 function hojaConsolidado(d, k) {

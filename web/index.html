@@ -139,7 +139,8 @@ th.niv{background:#f5f3ff;color:var(--vio)}
 .ac-tabla td{text-align:center;padding:7px 10px;font-variant-numeric:tabular-nums}
 .ac-tabla td.sticky{text-align:left}
 .ac-tabla sup{font-weight:800}
-.ac-tabla .tachado{text-decoration:line-through;color:var(--mut);font-size:.8em;margin-right:4px}
+.ac-tabla td.niv{background:#faf5ff;color:var(--vio);font-weight:700}
+.ac-tabla th.sub{font-size:.72rem;color:var(--mut)}
 .ac-tabla .debe{color:var(--err);font-weight:700}
 .ac-tabla .ok{color:var(--ok);font-weight:700}
 .update-banner{position:fixed;left:50%;top:12px;transform:translate(-50%,-160%);transition:transform .3s;z-index:200;background:var(--navy);color:#fff;border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 28px rgba(0,0,0,.3);width:min(440px,calc(100% - 24px))}
@@ -1088,15 +1089,18 @@ function renderAcumulado() {
   const porId = {};
   (acumulado.estudiantes || []).forEach(x => porId[x.estudianteId] = x);
   const act = ordenar(activos());
-  const cab = acumulado.periodos.map(p => `<th>${escapar(p.nombre)}</th>`).join('');
+  const cab = acumulado.periodos.map(p => `<th colspan="2">${escapar(p.nombre)}</th>`).join('');
+  const sub = acumulado.periodos.map(() => '<th class="sub">Real</th><th class="sub">Nivelada</th>').join('');
   let deben = 0;
   const filas = act.map(e => {
     const r = porId[e.id];
     const celdas = acumulado.periodos.map((p, k) => {
       const x = r && r.periodos[k];
-      if (!x || x.efectiva === null) return '<td class="muted">—</td>';
-      const base = x.nivelacion !== null ? `<span class="tachado">${unDecimal(x.calculada ?? 0)}</span>${unDecimal(x.efectiva)}<sup style="color:var(--vio)">N</sup>` : unDecimal(x.efectiva);
-      return `<td class="${x.efectiva < 3 ? 'debe' : ''}">${x.ajustada ? `<span class="tachado">${unDecimal(x.original)}</span>3.0<sup style="color:#1e40af">*</sup>` : base}</td>`;
+      if (!x || x.efectiva === null) return '<td class="muted">—</td><td class="niv"></td>';
+      // Dos casillas: la nota real (calculada) y la nivelada (nivelación N o 3.0 del Art. 28.5 *)
+      const real = x.calculada === null ? '—' : unDecimal(x.calculada);
+      const niv = x.ajustada ? '3.0<sup>*</sup>' : x.nivelacion !== null ? unDecimal(x.nivelacion) + '<sup>N</sup>' : '';
+      return `<td class="${x.calculada !== null && x.calculada < 3 && !niv ? 'debe' : ''}">${real}</td><td class="niv">${niv}</td>`;
     }).join('');
     const a = r ? r.acumulado : null;
     if (a !== null && a < 3) deben++;
@@ -1104,8 +1108,8 @@ function renderAcumulado() {
       <td class="${a === null ? 'muted' : a < 3 ? 'debe' : 'ok'}">${a === null ? 'Sin notas' : a < 3 ? 'Debe sustentar' : 'Aprobando'}</td></tr>`;
   }).join('');
   cont.innerHTML = `<div class="stats"><div class="stat"><b class="err">${deben}</b><span>Deben sustentar</span></div></div>
-    <div class="tabla-wrap"><table class="ac-tabla"><thead><tr><th class="sticky">Estudiante</th>${cab}<th>Acumulado</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>
-    <p class="muted"><sup style="color:var(--vio)">N</sup> nivelado: cuenta la nota de nivelación. <sup style="color:#1e40af">*</sup> sube a 3.0 porque a un periodo en Bajo le siguió uno en Alto o Superior (parágrafo 1 del Art. 28.5). El acumulado promedia los periodos con nota y se trunca a un decimal; menos de 3.0 debe presentar sustentación (Art. 28.15).</p>`;
+    <div class="tabla-wrap"><table class="ac-tabla"><thead><tr><th class="sticky" rowspan="2">Estudiante</th>${cab}<th rowspan="2">Acumulado</th><th rowspan="2">Estado</th></tr><tr>${sub}</tr></thead><tbody>${filas}</tbody></table></div>
+    <p class="muted">Real = nota calculada del periodo. Nivelada: <sup>N</sup> nota de la nivelación, que es la que cuenta; <sup>*</sup> sube a 3.0 porque a un periodo en Bajo le siguió uno en Alto o Superior (parágrafo 1 del Art. 28.5). El acumulado promedia los periodos con nota y se trunca a un decimal; menos de 3.0 debe presentar sustentación (Art. 28.15).</p>`;
 }
 
 /* ── Cálculo (como planificadoruniversaldocente) ── */
