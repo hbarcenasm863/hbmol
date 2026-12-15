@@ -9,6 +9,11 @@
 <meta name="robots" content="noindex">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
+<script>
+  // Antes de pintar: si la página está dentro de otra (Google Sites), modo insertado.
+  try { if (window.self !== window.top) document.documentElement.classList.add('insertado'); }
+  catch (e) { document.documentElement.classList.add('insertado'); }
+</script>
 <style>
 :root{--navy:#1a2e5a;--navy2:#243870;--cyan:#22d3ee;--cyan-dk:#0b7192;--bg:#f4f6fb;--bord:#e2e8f2;--txt:#1e293b;--mut:#5a6a85;
   --ok:#16a34a;--warn:#c2410c;--err:#b91c1c;--vio:#6d28d9;--eva:#0e7490}
@@ -54,6 +59,12 @@ td.vacia{color:var(--mut);font-weight:400}
 .asis .ok b{color:var(--ok)}.asis .err b{color:var(--err)}.asis .warn b{color:var(--warn)}.asis .eva b{color:var(--eva)}.asis .vio b{color:var(--vio)}
 footer{max-width:860px;margin:0 auto;padding:0 16px 30px;color:var(--mut);font-size:.78rem;line-height:1.5}
 :focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+/* Insertada en Google Sites (dentro de un iframe): la página de Sites ya tiene
+   su propio encabezado, así que se oculta el de la consulta y se compacta. */
+html.insertado,html.insertado body{background:transparent}
+html.insertado header{display:none}
+html.insertado main{padding-top:4px;padding-bottom:12px}
+html.insertado footer{padding-bottom:12px}
 </style>
 </head>
 <body>
@@ -132,6 +143,7 @@ function pintar() {
   document.getElementById('vBuscar').classList.add('hidden');
   const v = document.getElementById('vResultado');
   v.classList.remove('hidden');
+  window.scrollTo(0, 0);
   const e = datos.estudiante;
   v.innerHTML = `
     <div class="card est">
