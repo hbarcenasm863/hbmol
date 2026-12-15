@@ -1,6 +1,6 @@
 // Service worker de HBMol: red primero, con respaldo de caché si la red falla
 // o tarda demasiado. Las llamadas a Apps Script (otro origen) no se cachean.
-const CACHE = 'hbmol-web-v2';
+const CACHE = 'hbmol-web-v3';
 const ASSETS = ['./', './index.html', './consulta.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 const TIMEOUT_MS = 3000;
 

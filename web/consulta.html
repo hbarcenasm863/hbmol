@@ -101,7 +101,7 @@ let datos = null;
 let periodoSel = {};   // asignatura → periodo elegido
 
 function escapar(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function nota(n) { return n === null || n === undefined ? '—' : (Math.floor(n * 10 + 1e-7) / 10).toFixed(1); }
+function nota(n) { return n === null || n === undefined ? '—' : n === 'NE' ? 'NE' : (Math.floor(n * 10 + 1e-7) / 10).toFixed(1); }
 function claseNota(n) { return n === null || n === undefined ? 'n-nd' : n >= 4.6 ? 'n-alta' : n >= 4.0 ? 'n-media' : n >= 3.0 ? 'n-basica' : 'n-baja'; }
 function nivel(n) { return n === null || n === undefined ? 'Sin notas' : n >= 4.6 ? 'Superior' : n >= 4.0 ? 'Alto' : n >= 3.0 ? 'Básico' : 'Bajo'; }
 function fechaCorta(iso) { return iso ? new Date(iso + 'T12:00:00').toLocaleDateString('es-CO', {day:'numeric', month:'short'}) : ''; }
@@ -164,7 +164,7 @@ function pintarAsignatura(a, i) {
   const filas = p.categorias.map(c =>
     `<tr class="cat"><td>${escapar(c.nombre)} <span class="muted">(${c.peso}%)</span></td><td class="v">${nota(c.promedio)}</td></tr>` +
     c.actividades.map(act => `<tr><td style="padding-left:22px">${escapar(act.nombre)}</td>
-      <td class="v ${act.nota === null ? 'vacia' : ''}">${act.nota === null ? 'Sin nota' : nota(act.nota)}</td></tr>`).join('')
+      <td class="v ${act.nota === null ? 'vacia' : ''}" ${act.nota === 'NE' ? 'title="No entregó: cuenta como 0"' : ''}>${act.nota === null ? 'Sin nota' : act.nota === 'NE' ? 'No entregó' : nota(act.nota)}</td></tr>`).join('')
   ).join('');
   const as = p.asistencia;
   return `
@@ -175,7 +175,9 @@ function pintarAsignatura(a, i) {
         `<button role="tab" class="${x.periodo === p.periodo ? 'on' : ''}" aria-selected="${x.periodo === p.periodo}" onclick="elegir(${i},'${x.periodo}')">${escapar(x.nombre)}</button>`).join('')}</div>
       ${info.desde ? `<div class="muted" style="margin-bottom:8px">${fechaCorta(info.desde)} – ${fechaCorta(info.hasta)}</div>` : ''}
       ${p.categorias.length ? `<table><thead><tr><th>Actividad</th><th style="text-align:right">Nota</th></tr></thead><tbody>${filas}</tbody></table>
-        <div class="def"><span>Nota del periodo · ${nivel(p.definitiva)}</span><span class="chip ${claseNota(p.definitiva)}">${nota(p.definitiva)}</span></div>`
+        <div class="def"><span>Nota del periodo · ${nivel(p.definitiva)}</span><span class="chip ${claseNota(p.definitiva)}">${nota(p.definitiva)}</span></div>
+        ${p.nivelado ? '<p class="muted" style="margin:0 10px">Periodo nivelado: cuenta la nota de la nivelación.</p>' : ''}
+        ${p.ajustada ? '<p class="muted" style="margin:0 10px">La nota del periodo queda en 3.0 por el parágrafo 1 del Art. 28.5 (mejoró en el periodo siguiente).</p>' : ''}`
         : '<p class="muted">Este periodo aún no tiene actividades.</p>'}
       ${as ? `<div class="asis" aria-label="Asistencia del periodo">
         <div class="ok"><b>${as.asistencias}</b><span>Asistencias</span></div>

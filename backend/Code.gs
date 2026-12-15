@@ -23,7 +23,7 @@
 const ZONA = 'America/Bogota';
 const PREFIJO_LIBRO = 'LIBRO_';
 const PREFIJO_ESQUEMA = 'ESQUEMA_';
-const VERSION_ESQUEMA = '3';   // súbelo si cambian las hojas o sus encabezados
+const VERSION_ESQUEMA = '4';   // súbelo si cambian las hojas o sus encabezados
 
 const HOJAS = {
   Grupos:       ['ID', 'Curso', 'Asignatura', 'Color', 'Activo'],
@@ -34,6 +34,7 @@ const HOJAS = {
   Actividades:  ['Curso', 'Periodo', 'Categoria', 'Actividad'],
   Periodos:     ['Periodo', 'Nombre', 'Desde', 'Hasta'],                 // del año: cantidad y fechas
   Matriculas:   ['EstudianteID', 'CursoAnterior', 'CursoNuevo', 'Fecha', 'Detalle'],  // cambios de curso
+  Cierres:      ['Curso', 'Periodo', 'Fecha'],                          // periodos cerrados por grupo (no se editan)
   Log:          ['Fecha', 'Acción', 'Curso', 'Detalle']
 };
 // Los mismos de GestiónQM: presente, ausente, retardo (tardanza), justificada, evasión
@@ -447,6 +448,7 @@ function saveCategorias(grupo, periodo, cats) {
     limpias.push({ nombre: nombre, peso: peso, actividades: acts });
   }
   if (Math.abs(total - 100) > 0.05) return { error: 'suma_no_100', total: Math.round(total * 10) / 10 };
+  if (periodoCerrado_(grupo, periodo)) return { error: 'periodo_cerrado' };
 
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -499,15 +501,126 @@ function existeActividad_(grupo, periodo, actividad) {
 function getGrades(grupo, periodo) {
   return filas_('Notas')
     .filter(function (f) { return same_(f[0], grupo) && same_(f[1], periodo); })
-    .map(function (f) { return { estudianteId: String(f[2]), actividad: String(f[3]), valor: f[4] }; });
+    .map(function (f) { return { estudianteId: String(f[2]), actividad: String(f[3]), valor: valorNota_(f[4]) }; });
 }
 
-// Valor a un decimal sin aproximar (como en la versión anterior).
+function valorNota_(v) { return String(v).trim().toUpperCase() === 'NE' ? 'NE' : Number(v); }
+function numNota_(v) { return v === 'NE' ? 0 : v; }
+
+// ═══ CIERRE DE PERIODOS (por grupo) ═══════════════════════════
+// Un periodo cerrado no acepta notas ni cambios de categorías, para no editar
+// por error notas ya entregadas (como el candado de GestiónQM).
+function periodoCerrado_(grupo, periodo) {
+  return filas_('Cierres').some(function (f) { return same_(f[0], grupo) && same_(f[1], periodo); });
+}
+function getCierres(grupo) {
+  return filas_('Cierres').filter(function (f) { return same_(f[0], grupo); }).map(function (f) { return String(f[1]); });
+}
+function setCierre(grupo, periodo, cerrado) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = libro_().getSheetByName('Cierres');
+    const datos = sh.getDataRange().getValues();
+    for (let i = datos.length - 1; i >= 1; i--) {
+      if (same_(datos[i][0], grupo) && same_(datos[i][1], periodo)) sh.deleteRow(i + 1);
+    }
+    if (cerrado) sh.appendRow([grupo, String(periodo), Utilities.formatDate(new Date(), ZONA, 'yyyy-MM-dd')]);
+    registrar_(cerrado ? 'cierra_periodo' : 'abre_periodo', grupo, 'periodo ' + periodo);
+    return { ok: true, cerrados: getCierres(grupo) };
+  } finally { lock.releaseLock(); }
+}
+
+// ═══ CÁLCULO DE NOTAS (una sola regla para app, portal e informes) ═══
+// Por periodo: cada categoría promedia sus actividades con nota (NE cuenta 0);
+// la definitiva pondera las categorías con notas por su porcentaje. Los
+// intermedios no se redondean; el resultado se trunca a un decimal.
+// La nota que cuenta es la de nivelación, si existe. Parágrafo 1 del Art. 28.5:
+// un periodo en Bajo (< 3.0) seguido de uno en Alto o Superior (>= 4.0) queda
+// en 3.0. El acumulado promedia los periodos con nota (igual peso) y se trunca.
+function resumenGrupo_(grupoId, periodos, soloEstudiante) {
+  const cats = filas_('Categorias').filter(function (f) { return same_(f[0], grupoId); });
+  const acts = filas_('Actividades').filter(function (f) { return same_(f[0], grupoId); });
+  const notas = filas_('Notas').filter(function (f) { return same_(f[0], grupoId) && (!soloEstudiante || same_(f[2], soloEstudiante)); });
+  const porEst = {};
+  notas.forEach(function (f) {
+    const id = String(f[2]), p = String(f[1]);
+    ((porEst[id] = porEst[id] || {})[p] = porEst[id][p] || {})[String(f[3])] = valorNota_(f[4]);
+  });
+  if (soloEstudiante && !porEst[soloEstudiante]) porEst[soloEstudiante] = {};   // sin notas: igual se muestra la estructura
+  const estructura = {};
+  periodos.forEach(function (per) {
+    estructura[per.periodo] = cats.filter(function (f) { return same_(f[1], per.periodo); }).map(function (f) {
+      return { nombre: String(f[2]), peso: Number(f[3]),
+        actividades: acts.filter(function (a) { return same_(a[1], per.periodo) && same_(a[2], f[2]); }).map(function (a) { return String(a[3]); }) };
+    });
+  });
+  const res = {};
+  Object.keys(porEst).forEach(function (id) {
+    const filasP = periodos.map(function (per) {
+      const valor = porEst[id][per.periodo] || {};
+      let suma = 0, peso = 0;
+      const categorias = estructura[per.periodo].map(function (c) {
+        const actividades = c.actividades.map(function (a) { return { nombre: a, nota: a in valor ? valor[a] : null }; });
+        const vals = actividades.filter(function (a) { return a.nota !== null; }).map(function (a) { return numNota_(a.nota); });
+        const prom = vals.length ? vals.reduce(function (x, y) { return x + y; }, 0) / vals.length : null;
+        if (prom !== null) { suma += prom * c.peso; peso += c.peso; }
+        return { nombre: c.nombre, peso: c.peso, promedio: prom === null ? null : unDecimal_(prom), actividades: actividades };
+      });
+      const calc = peso > 0 ? unDecimal_(suma / peso) : null;
+      const niv = NIVELACION in valor && valor[NIVELACION] !== 'NE' ? valor[NIVELACION] : null;
+      return { periodo: per.periodo, categorias: categorias, calculada: calc, nivelacion: niv,
+               efectiva: niv !== null ? niv : calc, ajustada: false, original: null };
+    });
+    for (let i = 0; i < filasP.length - 1; i++) {
+      const v = filasP[i].efectiva, sig = filasP[i + 1].efectiva;
+      if (v !== null && v < 3.0 && sig !== null && sig >= 4.0) { filasP[i].original = v; filasP[i].efectiva = 3.0; filasP[i].ajustada = true; }
+    }
+    const con = filasP.filter(function (x) { return x.efectiva !== null; }).map(function (x) { return x.efectiva; });
+    res[id] = { periodos: filasP, acumulado: con.length ? unDecimal_(con.reduce(function (x, y) { return x + y; }, 0) / con.length) : null };
+  });
+  return res;
+}
+
+function periodosAnio_() {
+  const p = leerPeriodos_(libro_());
+  return p.length ? p : ['1', '2', '3'].map(function (n) { return { periodo: n, nombre: 'Periodo ' + n, desde: '', hasta: '' }; });
+}
+
+// Acumulado del grupo para la vista de Notas: por estudiante, cada periodo
+// (calculada, nivelación, la que cuenta y si subió por el Art. 28.5) y el acumulado.
+function getAcumulado(grupoId) {
+  const periodos = periodosAnio_();
+  const r = resumenGrupo_(grupoId, periodos, null);
+  return {
+    periodos: periodos,
+    estudiantes: Object.keys(r).map(function (id) {
+      return { estudianteId: id, acumulado: r[id].acumulado,
+        periodos: r[id].periodos.map(function (p) { return { periodo: p.periodo, calculada: p.calculada, nivelacion: p.nivelacion, efectiva: p.efectiva, ajustada: p.ajustada, original: p.original }; }) };
+    })
+  };
+}
+
+// Nota especial de nivelación del periodo: se guarda como una actividad interna.
+// Si existe, reemplaza la definitiva calculada del periodo (como en GestiónQM).
+const NIVELACION = '§nivelacion';
+
+// Valor a un decimal sin aproximar (como en la versión anterior). 'NE' (no
+// entregó) se guarda tal cual y cuenta como 0 en los promedios. Un valor vacío
+// borra la nota.
 function saveGrade(grupo, periodo, estudianteId, actividad, valor) {
-  const v = Number(valor);
-  if (isNaN(v) || v < 0 || v > 5) return { error: 'valor_invalido' };
-  if (!existeActividad_(grupo, periodo, actividad)) return { error: 'actividad_no_existe' };
-  const vDecimal = Math.floor(v * 10 + 1e-7) / 10;
+  const esNiv = actividad === NIVELACION;
+  const texto = String(valor == null ? '' : valor).trim().toUpperCase();
+  let vDecimal;
+  if (texto === '') vDecimal = '';
+  else if (texto === 'NE' && !esNiv) vDecimal = 'NE';
+  else {
+    const v = Number(texto.replace(',', '.'));
+    if (isNaN(v) || v < 0 || v > 5) return { error: 'valor_invalido' };
+    vDecimal = Math.floor(v * 10 + 1e-7) / 10;
+  }
+  if (!esNiv && !existeActividad_(grupo, periodo, actividad)) return { error: 'actividad_no_existe' };
+  if (periodoCerrado_(grupo, periodo)) return { error: 'periodo_cerrado' };
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -516,11 +629,11 @@ function saveGrade(grupo, periodo, estudianteId, actividad, valor) {
     for (let i = 1; i < datos.length; i++) {
       if (same_(datos[i][0], grupo) && same_(datos[i][1], periodo) &&
           same_(datos[i][2], estudianteId) && same_(datos[i][3], actividad)) {
-        sh.getRange(i + 1, 5).setValue(vDecimal);
+        if (vDecimal === '') sh.deleteRow(i + 1); else sh.getRange(i + 1, 5).setValue(vDecimal);
         return { ok: true };
       }
     }
-    sh.appendRow([grupo, periodo, estudianteId, actividad, vDecimal]);
+    if (vDecimal !== '') sh.appendRow([grupo, periodo, estudianteId, actividad, vDecimal]);
     return { ok: true };
   } finally { lock.releaseLock(); }
 }
@@ -772,46 +885,27 @@ function consultarCodigo(codigo) {
   const periodos = leerPeriodos_(libro_());
   const listaPer = periodos.length ? periodos : ['1', '2', '3'].map(function (n) { return { periodo: n, nombre: 'Periodo ' + n, desde: '', hasta: '' }; });
   const grupos = getGrupos().filter(function (g) { return same_(g.curso, cursoEst) && g.activo; });
-  const cats = filas_('Categorias'), acts = filas_('Actividades');
-  const notas = filas_('Notas').filter(function (f) { return same_(f[2], idEst); });
   const asis = filas_('Asistencia').filter(function (f) { return same_(f[2], idEst); });
-
   const asignaturas = grupos.map(function (g) {
-    const porPeriodo = listaPer.map(function (per) {
-      const valor = {};
-      notas.forEach(function (f) { if (same_(f[0], g.id) && same_(f[1], per.periodo)) valor[String(f[3])] = Number(f[4]); });
-      let suma = 0, peso = 0;
-      const categorias = cats.filter(function (f) { return same_(f[0], g.id) && same_(f[1], per.periodo); }).map(function (f) {
-        const nombreCat = String(f[2]), pesoCat = Number(f[3]);
-        const actividades = acts.filter(function (a) { return same_(a[0], g.id) && same_(a[1], per.periodo) && same_(a[2], nombreCat); })
-          .map(function (a) { const k = String(a[3]); return { nombre: k, nota: k in valor ? valor[k] : null }; });
-        const vals = actividades.filter(function (a) { return a.nota !== null; }).map(function (a) { return a.nota; });
-        const prom = vals.length ? vals.reduce(function (x, y) { return x + y; }, 0) / vals.length : null;
-        if (prom !== null) { suma += prom * pesoCat; peso += pesoCat; }
-        return { nombre: nombreCat, peso: pesoCat, promedio: prom === null ? null : unDecimal_(prom), actividades: actividades };
-      });
+    const r = resumenGrupo_(g.id, listaPer, idEst)[idEst];
+    const porPeriodo = r.periodos.map(function (pr, k) {
+      const per = listaPer[k];
       const cuenta = { clases: 0, asistencias: 0, inasistencias: 0, retardos: 0, justificadas: 0, evasiones: 0 };
+      const conFechas = per.desde && per.hasta;
       asis.forEach(function (f) {
         if (!same_(f[0], g.id)) return;
         const fecha = fechaTexto_(f[1]);
-        if (per.desde && per.hasta && (fecha < per.desde || fecha > per.hasta)) return;
-        if (!(per.desde && per.hasta) && listaPer.length > 1) return;   // sin fechas no se puede repartir por periodo
+        if (conFechas ? (fecha < per.desde || fecha > per.hasta) : listaPer.length > 1) return;
         cuenta.clases++;
         const e = String(f[3]);
         if (e === 'P') cuenta.asistencias++; else if (e === 'A') cuenta.inasistencias++;
         else if (e === 'T') cuenta.retardos++; else if (e === 'J') cuenta.justificadas++; else if (e === 'E') cuenta.evasiones++;
       });
-      return {
-        periodo: per.periodo, categorias: categorias,
-        definitiva: peso > 0 ? unDecimal_(suma / peso) : null,
-        asistencia: (per.desde && per.hasta) || listaPer.length === 1 ? cuenta : null
-      };
+      return { periodo: pr.periodo, categorias: pr.categorias, definitiva: pr.efectiva, calculada: pr.calculada,
+               nivelado: pr.nivelacion !== null, ajustada: pr.ajustada,
+               asistencia: conFechas || listaPer.length === 1 ? cuenta : null };
     });
-    const defs = porPeriodo.map(function (p) { return p.definitiva; }).filter(function (d) { return d !== null; });
-    return {
-      asignatura: g.asignatura || 'Asignatura', periodos: porPeriodo,
-      promedio: defs.length ? unDecimal_(defs.reduce(function (x, y) { return x + y; }, 0) / defs.length) : null
-    };
+    return { asignatura: g.asignatura || 'Asignatura', periodos: porPeriodo, promedio: r.acumulado };
   });
   return {
     ok: true,
@@ -855,6 +949,9 @@ function doPost(e) {
       case 'getCategorias':    return responder_(getCategorias(body.grupo, body.periodo));
       case 'saveCategorias':   return responder_(saveCategorias(body.grupo, body.periodo, body.categorias));
       case 'getGrades':        return responder_(getGrades(body.grupo, body.periodo));
+      case 'getCierres':       return responder_(getCierres(body.grupo));
+      case 'setCierre':        return responder_(setCierre(body.grupo, body.periodo, body.cerrado));
+      case 'getAcumulado':     return responder_(getAcumulado(body.grupo));
       case 'getPeriodos':      return responder_(getPeriodos());
       case 'savePeriodos':     return responder_(savePeriodos(body.periodos));
       case 'previewTransfer':  return responder_(previewTransfer(body.estudianteId, body.cursoDestino));

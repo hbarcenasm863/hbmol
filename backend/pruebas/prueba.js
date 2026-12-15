@@ -139,7 +139,7 @@ const notaSinActividad = run(`saveGrade('1004', '1', '${idAna}', 'Práctica 1', 
 afirmar('la actividad de Física no sirve en Química', notaSinActividad.error === 'actividad_no_existe', notaSinActividad);
 const verif = resp(run(`doPost({postData:{contents:JSON.stringify({action:'verificar',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('verificar responde ok con la clave correcta', verif.ok === true, verif);
-afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '3');
+afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '4');
 
 
 // ── Grupos: un curso con dos asignaturas debe nombrarlas ──
@@ -215,6 +215,33 @@ afirmar('el cambio queda en la hoja Matriculas', mat.length === 2 && mat[1][1] =
 afirmar('la asistencia anterior se queda en su curso', run(`getAttendanceCurso('${idFisica}')`).length === 1);
 
 
+
+// ── NE, nivelación, cierre de periodo y acumulado (Art. 28.5) ──
+run(`saveGrupos(getGrupos().concat([{id:'gA',curso:'1106',asignatura:'Química',activo:true}]))`);
+run(`addStudent('1106','Eva Prueba')`);
+const idEva = run(`getStudents('1106')`)[0].id;
+run(`saveCategorias('gA','1',[{nombre:'Talleres',peso:50,actividades:['T1','T2']},{nombre:'Examen',peso:50,actividades:['E1']}])`);
+run(`saveCategorias('gA','2',[{nombre:'Talleres',peso:100,actividades:['T3']}])`);
+afirmar('NE se acepta como nota', run(`saveGrade('gA','1','${idEva}','T1','ne')`).ok === true);
+run(`saveGrade('gA','1','${idEva}','T2', 4)`); run(`saveGrade('gA','1','${idEva}','E1', 2.9)`);
+run(`saveGrade('gA','2','${idEva}','T3', 4.5)`);
+afirmar('getGrades devuelve NE como texto', run(`getGrades('gA','1')`).some(n => n.valor === 'NE'));
+const ac1 = run(`getAcumulado('gA')`).estudiantes.find(e => e.estudianteId === idEva);
+// P1: Talleres (0+4)/2 = 2 · 50 + 2.9 · 50 = 2.45 → 2.4; P2 4.5 ≥ 4.0 → P1 sube a 3.0 (Art. 28.5)
+afirmar('NE cuenta como 0 y la definitiva se trunca a un decimal', ac1.periodos[0].calculada === 2.4, ac1.periodos[0]);
+afirmar('Art. 28.5: Bajo seguido de Alto queda en 3.0', ac1.periodos[0].efectiva === 3.0 && ac1.periodos[0].ajustada === true && ac1.periodos[0].original === 2.4, ac1.periodos[0]);
+afirmar('acumulado = promedio de periodos con nota, truncado', ac1.acumulado === 3.7, ac1.acumulado);
+afirmar('la nivelación no acepta NE', run(`saveGrade('gA','2','${idEva}','§nivelacion','NE')`).error === 'valor_invalido');
+run(`saveGrade('gA','2','${idEva}','T3', 3.5)`);
+run(`saveGrade('gA','1','${idEva}','§nivelacion', 3.2)`);
+const ac2 = run(`getAcumulado('gA')`).estudiantes.find(e => e.estudianteId === idEva);
+afirmar('la nivelación reemplaza la definitiva del periodo', ac2.periodos[0].nivelacion === 3.2 && ac2.periodos[0].efectiva === 3.2 && ac2.periodos[0].calculada === 2.4, ac2.periodos[0]);
+afirmar('borrar una nota con valor vacío', run(`saveGrade('gA','1','${idEva}','§nivelacion','')`).ok === true && run(`getAcumulado('gA')`).estudiantes.find(e => e.estudianteId === idEva).periodos[0].nivelacion === null);
+afirmar('cerrar un periodo', run(`setCierre('gA','1',true)`).cerrados.join() === '1');
+afirmar('periodo cerrado no acepta notas', run(`saveGrade('gA','1','${idEva}','T2', 5)`).error === 'periodo_cerrado');
+afirmar('periodo cerrado no acepta cambios de categorías', run(`saveCategorias('gA','1',[{nombre:'X',peso:100,actividades:[]}])`).error === 'periodo_cerrado');
+afirmar('abrir el periodo de nuevo', run(`setCierre('gA','1',false)`).cerrados.length === 0 && run(`saveGrade('gA','1','${idEva}','T2', 4.1)`).ok === true);
+
 // ── Portal de consulta por código (público) ──
 const filaAna = libros[libroId].hojas['Estudiantes'].datos.find(f => f[0] === idAna);
 const codAna = String(filaAna[3]);
@@ -226,7 +253,7 @@ afirmar('consulta sin contraseña con el código (sin importar mayúsculas ni gu
 afirmar('la consulta muestra el nombre abreviado, no el completo', cons.estudiante.nombre === 'Ana P.', cons.estudiante.nombre);
 const consQ = cons.asignaturas.find(a => a.asignatura.toLowerCase() === 'química');
 const p1 = consQ && consQ.periodos.find(p => p.periodo === '1');
-afirmar('la consulta trae las notas por categoría y la definitiva del periodo', p1 && p1.definitiva !== null && p1.categorias.some(c => c.actividades.some(a => a.nombre === 'Taller 1' && a.nota === 3.8)), p1);
+afirmar('la consulta trae las notas por categoría y la definitiva del periodo', p1 && p1.definitiva !== null && p1.categorias.some(c => c.actividades.some(a => a.nombre === 'Taller 1' && a.nota === 3.8)), JSON.stringify(p1));
 afirmar('la consulta usa los periodos del año', cons.periodos.length === 4, cons.periodos.map(p => p.nombre));
 afirmar('la consulta no devuelve IDs internos ni el nombre completo', !JSON.stringify(cons).includes(idAna) && !JSON.stringify(cons).includes('Pérez'));
 const noExiste = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'ZZZZZZ'})}}).getContent()`));

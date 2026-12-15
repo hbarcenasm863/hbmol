@@ -132,6 +132,22 @@ th.act{min-width:110px}
 }
   .cat-header{background:#eef2ff;color:var(--navy);text-align:center}
 
+td.nota.ne input{color:var(--mut);font-style:italic}
+td.niv input{color:var(--vio);font-weight:700}
+th.niv{background:#f5f3ff;color:var(--vio)}
+.cerrado td.nota input,.cerrado td.niv input{background:#f8fafc;color:var(--mut)}
+.ac-tabla td{text-align:center;padding:7px 10px;font-variant-numeric:tabular-nums}
+.ac-tabla td.sticky{text-align:left}
+.ac-tabla sup{font-weight:800}
+.ac-tabla .tachado{text-decoration:line-through;color:var(--mut);font-size:.8em;margin-right:4px}
+.ac-tabla .debe{color:var(--err);font-weight:700}
+.ac-tabla .ok{color:var(--ok);font-weight:700}
+.update-banner{position:fixed;left:50%;top:12px;transform:translate(-50%,-160%);transition:transform .3s;z-index:200;background:var(--navy);color:#fff;border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 28px rgba(0,0,0,.3);width:min(440px,calc(100% - 24px))}
+.update-banner.show{transform:translate(-50%,0)}
+.update-banner img{width:34px;height:34px;border-radius:8px}
+.update-banner div{flex:1;font-size:.85rem}
+.update-banner button{background:#22d3ee;color:#031336;border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer}
+
 /* ── Periodos del año ── */
 .per-fila{display:grid;grid-template-columns:34px minmax(120px,1fr) 150px auto 150px;gap:8px;align-items:center;margin-bottom:6px}
 .per-fila b{color:var(--navy)}
@@ -206,7 +222,8 @@ th.act{min-width:110px}
           </div>
           <div class="row" id="ctrlDia">
             <input type="date" id="fecha" onchange="cambiarFecha()">
-            <button class="btn sec" onclick="todosPresentes()">Todos presentes</button>
+            <button class="btn sec" onclick="todosMarcar('P')">Todos presentes</button>
+            <button class="btn sec" onclick="todosMarcar('A')">Todos ausentes</button>
           </div>
         </div>
         <div class="card" id="vistaAsistDia"><div class="lista" id="listaAsistencia"></div></div>
@@ -218,13 +235,15 @@ th.act{min-width:110px}
       <section id="mNotas" class="hidden">
         <div class="card row" style="justify-content:space-between">
           <div class="seg" id="segPeriodo"></div>
-          <div class="row">
+          <div class="row" id="ctrlNotas">
             <select id="selCat" aria-label="Categoría de la nueva actividad" style="max-width:180px"></select>
             <input type="text" id="nuevaActividad" placeholder="Nueva actividad (ej. Taller 1)" onkeydown="if(event.key==='Enter')agregarActividad()">
             <button class="btn sec" onclick="agregarActividad()">Agregar actividad</button>
             <button class="btn sec" onclick="togglePanelCats()">Categorías</button>
+            <button class="btn sec" id="btnCierre" onclick="alternarCierre()">🔓 Cerrar periodo</button>
           </div>
         </div>
+        <div class="aviso hidden" id="avisoCierre">🔒 Este periodo está cerrado: las notas y las categorías no se pueden cambiar. Ábrelo con «🔒 Abrir periodo» si necesitas corregir algo.</div>
         <div class="card hidden" id="panelCats">
           <div id="editorCats"></div>
           <div class="row" style="margin-top:6px">
@@ -235,7 +254,7 @@ th.act{min-width:110px}
           <div class="msg" id="msgCats"></div>
         </div>
         <div class="tabla-wrap" id="tablaNotas"></div>
-        <div class="muted" style="margin-top:8px">Enter baja a la fila siguiente; Shift+Enter sube. Las flechas también mueven la selección. Cada categoría promedia sus actividades; la definitiva pondera las categorías por su porcentaje.</div>
+        <div class="muted" style="margin-top:8px">Enter baja a la fila siguiente; Shift+Enter sube. Las flechas también mueven la selección. Escribe NE si el estudiante no entregó (cuenta como 0). Cada categoría promedia sus actividades; la definitiva pondera las categorías por su porcentaje y se trunca a un decimal. Si escribes una nivelación, esa es la nota que cuenta en el periodo.</div>
       </section>
 
       <!-- ESTUDIANTES -->
@@ -302,6 +321,11 @@ th.act{min-width:110px}
   </nav>
 </section>
 
+<div class="update-banner" id="updateBanner" role="status">
+  <img src="icon-192.png" alt=""><div><b>Nueva versión de HBMol</b><br>Actualiza para ver los últimos cambios.</div>
+  <button onclick="location.reload()">Actualizar</button>
+</div>
+
 <div id="modalTraslado" class="modal-fondo hidden" role="dialog" aria-modal="true" aria-labelledby="trTitulo">
   <div class="modal" id="trContenido"></div>
 </div>
@@ -334,6 +358,10 @@ let previaActual = null;
 let periodos = [];                         // del año: [{periodo, nombre, desde, hasta}]
 let periodosPropuesta = false;             // true si aún no se han guardado (es una propuesta)
 let periodosDesdeAnio = '';
+let cierres = [];                          // periodos cerrados del grupo actual
+let vistaNotas = 'periodo';                // 'periodo' | 'acumulado'
+let acumulado = null;                      // respuesta de getAcumulado
+const NIV = '§nivelacion';
 
 
 /* ═══ RED ═══ */
@@ -350,8 +378,48 @@ function estadoGuardado(tipo, texto) {
   e.className = 'estado ' + (tipo || '');
   e.textContent = texto;
 }
+/* ── Cola sin conexión ──
+   Si no hay red, las marcas de asistencia y las notas se guardan en este
+   equipo y se envían solas al volver la conexión. Solo se guarda lo mínimo
+   (acción, grupo, periodo o fecha, ID y valor). */
+const ACCIONES_EN_COLA = ['markAttendance', 'saveGrade'];
+function leerCola() { try { return JSON.parse(localStorage.getItem('hbmol_cola') || '[]'); } catch (e) { return []; } }
+function guardarCola(c) { try { localStorage.setItem('hbmol_cola', JSON.stringify(c)); } catch (e) {} }
+let enviandoCola = false;
+async function enviarCola() {
+  if (enviandoCola || !PWD) return;
+  let cola = leerCola();
+  if (!cola.length) return;
+  enviandoCola = true;
+  let rechazados = 0;
+  try {
+    while (cola.length) {
+      let r;
+      try { r = await post(cola[0]); } catch (e) { break; }      // sigue sin red: se intenta después
+      if (r && r.error) rechazados++;                             // p. ej. periodo cerrado: no se reintenta
+      cola.shift(); guardarCola(cola);
+    }
+  } finally { enviandoCola = false; }
+  if (!cola.length) estadoGuardado(rechazados ? 'err' : 'ok', rechazados ? rechazados + ' cambio(s) sin conexión no se pudieron guardar' : 'Cambios sin conexión enviados ✓');
+  else estadoGuardado('err', 'Sin conexión · ' + cola.length + ' cambio(s) guardados en este equipo');
+}
+window.addEventListener('online', enviarCola);
+setInterval(enviarCola, 60000);
+
 async function escribir(body) {
   estadoGuardado('guardando', 'Guardando…');
+  if (ACCIONES_EN_COLA.includes(body.action)) {
+    let r;
+    try { r = await post(body); }
+    catch (e) {
+      const cola = leerCola(); cola.push(body); guardarCola(cola);
+      estadoGuardado('err', 'Sin conexión · ' + cola.length + ' cambio(s) guardados en este equipo');
+      return {ok: true, enCola: true};
+    }
+    if (r.error) { estadoGuardado('err', 'No se guardó'); throw new Error(r.error); }
+    estadoGuardado('ok', 'Guardado ✓');
+    return r;
+  }
   try {
     const r = await post(body);
     if (r.error) throw new Error(r.error);
@@ -370,7 +438,43 @@ function activos() { return estudiantes.filter(e => e.activo); }
 function ordenar(lista) { return lista.slice().sort((a,b) => a.nombre.localeCompare(b.nombre,'es')); }
 
 /* ═══ SESIÓN ═══ */
+/* ── Bloqueo automático ──
+   Si la app queda abierta, se bloquea al volver tras 2 minutos en segundo
+   plano o tras 15 minutos sin uso. El desbloqueo compara con la contraseña de
+   la sesión, sin red, y deja todo como estaba. */
+const BLOQUEO_OCULTA_MS = 2 * 60 * 1000, BLOQUEO_INACTIVA_MS = 15 * 60 * 1000;
+let bloqueada = false, ultimaActividad = Date.now(), ocultaDesde = 0;
+function bloquear() {
+  if (bloqueada || !PWD) return;
+  bloqueada = true;
+  sessionStorage.removeItem('hbmol_pwd');
+  document.getElementById('vApp').classList.add('hidden');
+  document.getElementById('vLogin').classList.remove('hidden');
+  document.getElementById('pwd').value = '';
+  document.querySelector('#vLogin .btn').textContent = 'Desbloquear';
+  document.getElementById('msgLogin').textContent = 'HBMol se bloqueó por seguridad.';
+}
+['pointerdown','keydown','touchstart','wheel'].forEach(ev => document.addEventListener(ev, () => { ultimaActividad = Date.now(); }, {passive: true, capture: true}));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { ocultaDesde = Date.now(); return; }
+  if (ocultaDesde && Date.now() - ocultaDesde >= BLOQUEO_OCULTA_MS) bloquear();
+  ocultaDesde = 0;
+});
+setInterval(() => { if (!document.hidden && Date.now() - ultimaActividad >= BLOQUEO_INACTIVA_MS) bloquear(); }, 30000);
+
 async function entrar() {
+  if (bloqueada) {
+    const msg = document.getElementById('msgLogin');
+    if (document.getElementById('pwd').value !== PWD) { msg.textContent = 'Contraseña incorrecta'; msg.className = 'msg err'; return; }
+    bloqueada = false;
+    sessionStorage.setItem('hbmol_pwd', PWD);
+    document.querySelector('#vLogin .btn').textContent = 'Entrar';
+    msg.textContent = ''; msg.className = 'msg';
+    document.getElementById('vLogin').classList.add('hidden');
+    document.getElementById('vApp').classList.remove('hidden');
+    ultimaActividad = Date.now();
+    return;
+  }
   PWD = document.getElementById('pwd').value;
   const msg = document.getElementById('msgLogin');
   msg.textContent = 'Verificando…'; msg.className = 'msg';
@@ -383,6 +487,10 @@ async function entrar() {
   } catch (e) { msg.textContent = 'No hay conexión con el servidor'; msg.className = 'msg err'; PWD = ''; }
 }
 function cerrarSesion() {
+  const pendientes = leerCola().length;
+  if (pendientes && !confirm('Hay ' + pendientes + ' cambio(s) sin enviar por falta de conexión. Si cierras sesión se perderán. ¿Cerrar de todos modos?')) return;
+  guardarCola([]);
+  bloqueada = false;
   sessionStorage.removeItem('hbmol_pwd'); PWD = '';
   document.getElementById('vApp').classList.add('hidden');
   document.getElementById('vLogin').classList.remove('hidden');
@@ -393,6 +501,7 @@ async function iniciar() {
   fecha = hoy();
   document.getElementById('fecha').value = fecha;
   irModulo('asistencia');
+  enviarCola();
   await Promise.all([cargarGrupos(), cargarPeriodos()]);
   pintarCursos();
   if (gid) await cargarCurso(); else irModulo('asistencia');
@@ -412,7 +521,8 @@ async function cargarPeriodos() {
 }
 function pintarPeriodosNotas() {
   document.getElementById('segPeriodo').innerHTML = periodos.map(p =>
-    `<button data-p="${p.periodo}" class="${p.periodo === periodo ? 'on' : ''}" onclick="setPeriodo('${p.periodo}')" title="${escapar(rangoTexto(p))}">${escapar(p.nombre)}</button>`).join('');
+    `<button data-p="${p.periodo}" class="${vistaNotas === 'periodo' && p.periodo === periodo ? 'on' : ''}" onclick="setPeriodo('${p.periodo}')" title="${escapar(rangoTexto(p))}">${cierres.includes(p.periodo) ? '🔒 ' : ''}${escapar(p.nombre)}</button>`).join('') +
+    `<button class="${vistaNotas === 'acumulado' ? 'on' : ''}" onclick="verAcumulado()">Acumulado</button>`;
 }
 function fechaCorta(iso) {
   if (!iso) return '';
@@ -542,7 +652,7 @@ async function cargarCurso() {
     estudiantes = Array.isArray(est) ? est : [];
     armarHistorial(Array.isArray(hist) ? hist : []);
     armarNotas(Array.isArray(notasRes) ? notasRes : []);
-    await Promise.all([cargarCategorias(), cargarMarcasDia()]);
+    await Promise.all([cargarCategorias(), cargarMarcasDia(), cargarCierres()]);
     estadoGuardado('', 'Listo');
   } catch (e) { estadoGuardado('err', 'No se pudo cargar el curso'); }
   pintarCursos();
@@ -614,9 +724,9 @@ async function marcar(id, estado) {
     renderAsistencia();
   }
 }
-async function todosPresentes() {
-  const pendientes = activos().filter(e => marcas[e.id] !== 'P');
-  for (const e of pendientes) { await marcar(e.id, 'P'); }
+async function todosMarcar(estado) {
+  const pendientes = activos().filter(e => marcas[e.id] !== estado);
+  for (const e of pendientes) { await marcar(e.id, estado); }
 }
 const CICLO = {'': 'P', 'P': 'A', 'A': 'T', 'T': 'J', 'J': 'E', 'E': 'P'};
 async function celdaHistorica(id, f) {
@@ -666,7 +776,8 @@ const ERR_CAT = {
   categoria_repetida: 'Hay dos categorías con el mismo nombre',
   actividad_repetida: 'Una actividad aparece dos veces en el periodo',
   actividad_no_existe: 'Esa actividad no está en el periodo',
-  categorias_invalidas: 'No se pudieron leer las categorías'
+  categorias_invalidas: 'No se pudieron leer las categorías',
+  periodo_cerrado: 'El periodo está cerrado: ábrelo para cambiar sus categorías'
 };
 
 async function cargarCategorias() {
@@ -719,6 +830,7 @@ async function guardarCategorias(nuevas) {
 
 async function setPeriodo(p) {
   periodo = p;
+  vistaNotas = 'periodo';
   pintarPeriodosNotas();
   estadoGuardado('guardando', 'Cargando…');
   try {
@@ -816,11 +928,74 @@ async function guardarEditorCategorias() {
   msgCats('Categorías guardadas', false);
 }
 
+/* ── Cierre del periodo ── */
+async function cargarCierres() {
+  try { const r = await post({action:'getCierres', grupo: gid}); cierres = Array.isArray(r) ? r : []; }
+  catch (e) { /* conserva los últimos conocidos */ }
+  pintarPeriodosNotas();
+}
+function periodoCerrado() { return cierres.includes(periodo); }
+async function alternarCierre() {
+  const cerrar = !periodoCerrado();
+  const nombre = nombrePeriodo(periodo);
+  if (cerrar && !confirm('¿Cerrar ' + nombre + '? Nadie podrá cambiar sus notas ni sus categorías hasta que lo abras de nuevo.')) return;
+  try {
+    const r = await escribir({action:'setCierre', grupo: gid, periodo, cerrado: cerrar});
+    cierres = r.cerrados || [];
+  } catch (e) { return; }
+  pintarPeriodosNotas();
+  renderNotas();
+}
+function pintarControlesCierre() {
+  const cerrado = periodoCerrado() && vistaNotas === 'periodo';
+  const b = document.getElementById('btnCierre');
+  b.textContent = cerrado ? '🔒 Abrir periodo' : '🔓 Cerrar periodo';
+  b.classList.toggle('hidden', vistaNotas !== 'periodo');
+  document.getElementById('avisoCierre').classList.toggle('hidden', !cerrado);
+  ['selCat','nuevaActividad'].forEach(id => document.getElementById(id).disabled = cerrado || vistaNotas !== 'periodo');
+  document.querySelectorAll('#ctrlNotas button').forEach(x => { if (x.id !== 'btnCierre') x.disabled = cerrado || vistaNotas !== 'periodo'; });
+}
+
+/* ── Acumulado (todos los periodos) ── */
+async function verAcumulado() {
+  vistaNotas = 'acumulado';
+  pintarPeriodosNotas();
+  estadoGuardado('guardando', 'Cargando…');
+  try { acumulado = await post({action:'getAcumulado', grupo: gid}); estadoGuardado('', 'Listo'); }
+  catch (e) { acumulado = null; estadoGuardado('err', 'No se pudo cargar el acumulado'); }
+  renderNotas();
+}
+function renderAcumulado() {
+  const cont = document.getElementById('tablaNotas');
+  if (!acumulado || acumulado.error) { cont.innerHTML = '<p class="muted" style="padding:14px">No se pudo cargar el acumulado.</p>'; return; }
+  const porId = {};
+  (acumulado.estudiantes || []).forEach(x => porId[x.estudianteId] = x);
+  const act = ordenar(activos());
+  const cab = acumulado.periodos.map(p => `<th>${escapar(p.nombre)}</th>`).join('');
+  let deben = 0;
+  const filas = act.map(e => {
+    const r = porId[e.id];
+    const celdas = acumulado.periodos.map((p, k) => {
+      const x = r && r.periodos[k];
+      if (!x || x.efectiva === null) return '<td class="muted">—</td>';
+      const base = x.nivelacion !== null ? `<span class="tachado">${unDecimal(x.calculada ?? 0)}</span>${unDecimal(x.efectiva)}<sup style="color:var(--vio)">N</sup>` : unDecimal(x.efectiva);
+      return `<td class="${x.efectiva < 3 ? 'debe' : ''}">${x.ajustada ? `<span class="tachado">${unDecimal(x.original)}</span>3.0<sup style="color:#1e40af">*</sup>` : base}</td>`;
+    }).join('');
+    const a = r ? r.acumulado : null;
+    if (a !== null && a < 3) deben++;
+    return `<tr><td class="sticky">${escapar(e.nombre)}</td>${celdas}<td class="prom">${a === null ? '—' : unDecimal(a)}</td>
+      <td class="${a === null ? 'muted' : a < 3 ? 'debe' : 'ok'}">${a === null ? 'Sin notas' : a < 3 ? 'Debe sustentar' : 'Aprobando'}</td></tr>`;
+  }).join('');
+  cont.innerHTML = `<div class="stats"><div class="stat"><b class="err">${deben}</b><span>Deben sustentar</span></div></div>
+    <div class="tabla-wrap"><table class="ac-tabla"><thead><tr><th class="sticky">Estudiante</th>${cab}<th>Acumulado</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>
+    <p class="muted"><sup style="color:var(--vio)">N</sup> nivelado: cuenta la nota de nivelación. <sup style="color:#1e40af">*</sup> sube a 3.0 porque a un periodo en Bajo le siguió uno en Alto o Superior (parágrafo 1 del Art. 28.5). El acumulado promedia los periodos con nota y se trunca a un decimal; menos de 3.0 debe presentar sustentación (Art. 28.15).</p>`;
+}
+
 /* ── Cálculo (como planificadoruniversaldocente) ── */
 // Promedio simple de las notas de una categoría (null si no tiene ninguna).
 function promedioCategoria(id, cat) {
   const reg = notas.mapa[id] || {};
-  const vals = cat.actividades.map(a => reg[a]).filter(v => v !== undefined && v !== '').map(Number);
+  const vals = cat.actividades.map(a => reg[a]).filter(v => v !== undefined && v !== '').map(v => v === 'NE' ? 0 : Number(v));
   return vals.length ? vals.reduce((x, y) => x + y, 0) / vals.length : null;
 }
 // Definitiva del periodo: promedio de categorías ponderado por su %, sin contar
@@ -834,12 +1009,22 @@ function promedioNum(id) {
   return peso > 0 ? suma / peso : null;
 }
 function promedio(id) { const p = promedioNum(id); return p === null ? '—' : unDecimal(p); }
+// Nota que cuenta en el periodo: la nivelación si existe; si no, la definitiva calculada.
+function efectivaNum(id) {
+  const n = (notas.mapa[id] || {})[NIV];
+  if (n !== undefined && n !== '' && n !== 'NE') return Number(n);
+  const p = promedioNum(id);
+  return p === null ? null : Math.floor(p * 10 + 1e-7) / 10;
+}
 function textoCategoria(id, cat) { const p = promedioCategoria(id, cat); return p === null ? '—' : unDecimal(p); }
 
 // Un decimal SIN aproximar (como en gestionqm): 2.96 → 2.9
 function unDecimal(x) { return (Math.floor(x * 10 + 1e-7) / 10).toFixed(1); }
 
+function textoNota(v) { return v === undefined || v === '' || v === null ? '' : v === 'NE' ? 'NE' : unDecimal(Number(v)); }
 function renderNotas() {
+  pintarControlesCierre();
+  if (vistaNotas === 'acumulado') return renderAcumulado();
   const cont = document.getElementById('tablaNotas');
   const act = ordenar(activos());
   if (!act.length) { cont.innerHTML = '<p class="muted" style="padding:14px">Este curso no tiene estudiantes activos.</p>'; return; }
@@ -852,6 +1037,9 @@ function renderNotas() {
     cont.innerHTML = '<p class="muted" style="padding:14px">Agrega actividades a las categorías (botón «Categorías» o el campo de arriba).</p>';
     return;
   }
+  const cerrado = periodoCerrado();
+  const ro = cerrado ? ' readonly' : '';
+  const nCols = columnasNotas().length;
   const cab1 = gs.map(cat => `<th class="cat-header" colspan="${cat.actividades.length + 1}">${escapar(cat.nombre)} <small>${Number(cat.peso)}%</small></th>`).join('');
   const cab2 = gs.map(cat => cat.actividades.map(a => `<th class="act">${escapar(a)}</th>`).join('') + '<th class="calc-cell">Prom.</th>').join('');
   const filas = act.map((e, r) => {
@@ -860,23 +1048,26 @@ function renderNotas() {
       const k = categorias.indexOf(cat);
       cat.actividades.forEach(a => {
         const v = (notas.mapa[e.id] || {})[a];
-        const vTxt = v === undefined || v === '' ? '' : Number(v).toFixed(1);
-        const baja = v !== undefined && v !== '' && Number(v) < 3;
-        celdas += `<td class="nota ${baja ? 'baja' : ''}"><input type="number" min="0" max="5" step="0.1" value="${vTxt}"
+        const baja = v === 'NE' || (v !== undefined && v !== '' && Number(v) < 3);
+        celdas += `<td class="nota ${baja ? 'baja' : ''} ${v === 'NE' ? 'ne' : ''}"><input type="text" inputmode="decimal" maxlength="4" value="${textoNota(v)}"${ro}
           data-r="${r}" data-c="${c}" data-id="${e.id}" data-a="${escapar(a)}"
           onkeydown="teclaNota(event,${r},${c})" onchange="guardarNota(this)" aria-label="${escapar(e.nombre)} · ${escapar(a)}"></td>`;
         c++;
       });
       celdas += `<td class="calc-cell" id="cavg-${e.id}-${k}">${textoCategoria(e.id, cat)}</td>`;
     });
-    return `<tr><td class="sticky" title="${escapar(e.nombre)}">${escapar(e.nombre)}</td>${celdas}<td class="prom" id="prom-${e.id}">${promedio(e.id)}</td></tr>`;
+    const niv = (notas.mapa[e.id] || {})[NIV];
+    return `<tr><td class="sticky" title="${escapar(e.nombre)}">${escapar(e.nombre)}</td>${celdas}<td class="prom" id="prom-${e.id}">${promedio(e.id)}</td>
+      <td class="nota niv"><input type="text" inputmode="decimal" maxlength="4" value="${textoNota(niv)}"${ro}
+        data-r="${r}" data-c="${nCols}" data-id="${e.id}" data-a="${NIV}"
+        onkeydown="teclaNota(event,${r},${nCols})" onchange="guardarNota(this)" aria-label="${escapar(e.nombre)} · Nivelación"></td></tr>`;
   }).join('');
-  cont.innerHTML = statsNotasHtml() + `<div class="tabla-wrap"><table>
-    <thead><tr><th class="sticky" rowspan="2">Estudiante</th>${cab1}<th rowspan="2">Definitiva</th></tr>
+  cont.innerHTML = statsNotasHtml() + `<div class="tabla-wrap ${cerrado ? 'cerrado' : ''}"><table>
+    <thead><tr><th class="sticky" rowspan="2">Estudiante</th>${cab1}<th rowspan="2">Definitiva</th><th rowspan="2" class="niv" title="Si la escribes, es la nota que cuenta en el periodo">Nivelación</th></tr>
     <tr>${cab2}</tr></thead><tbody>${filas}</tbody></table></div>`;
 }
 function statsNotasHtml() {
-  const proms = activos().map(e => promedioNum(e.id)).filter(x => x !== null);
+  const proms = activos().map(e => efectivaNum(e.id)).filter(x => x !== null);
   if (!proms.length) return '<div class="stats" id="statsNotas"></div>';
   const media = proms.reduce((a, b) => a + b, 0) / proms.length;
   const aprobando = proms.filter(x => x >= 3).length;
@@ -893,15 +1084,16 @@ function statsNotasHtml() {
 }
 function teclaNota(ev, r, c) {
   const total = activos().length - 1;
-  const cols = columnasNotas().length - 1;
+  const cols = columnasNotas().length;          // la última columna es la nivelación
   let nr = r, nc = c;
   if (ev.key === 'Enter') nr = ev.shiftKey ? r - 1 : r + 1;
   else if (ev.key === 'ArrowDown') nr = r + 1;
   else if (ev.key === 'ArrowUp') nr = r - 1;
-  else if (ev.key === 'ArrowRight') nc = c + 1;
-  else if (ev.key === 'ArrowLeft') nc = c - 1;
+  else if (ev.key === 'ArrowRight' && ev.target.selectionStart === ev.target.value.length) nc = c + 1;
+  else if (ev.key === 'ArrowLeft' && ev.target.selectionStart === 0) nc = c - 1;
   else return;
   ev.preventDefault();
+  if (ev.key === 'Enter') guardarNota(ev.target);
   nr = Math.max(0, Math.min(total, nr));
   nc = Math.max(0, Math.min(cols, nc));
   const destino = celdaNota(nr, nc);
@@ -917,22 +1109,37 @@ function refrescarFila(id) {
   const st = document.getElementById('statsNotas');
   if (st) st.outerHTML = statsNotasHtml();
 }
+// Acepta una nota de 0 a 5 (con punto o coma), NE (no entregó, salvo en nivelación) o vacío (borra).
 async function guardarNota(input) {
-  const valor = input.value;
   const id = input.dataset.id, actividad = input.dataset.a;
-  if (valor === '') return;
-  const n = Number(valor);
-  if (isNaN(n) || n < 0 || n > 5) { estadoGuardado('err', 'La nota debe estar entre 0 y 5'); input.value = ''; return; }
+  const esNiv = actividad === NIV;
+  const texto = input.value.trim().toUpperCase().replace(',', '.');
   const anterior = (notas.mapa[id] || {})[actividad];
-  (notas.mapa[id] = notas.mapa[id] || {})[actividad] = n;
+  let valor;
+  if (texto === '') valor = '';
+  else if (texto === 'NE' && !esNiv) valor = 'NE';
+  else {
+    const n = Number(texto);
+    if (isNaN(n) || n < 0 || n > 5) {
+      estadoGuardado('err', esNiv ? 'La nivelación debe estar entre 0 y 5' : 'Escribe una nota entre 0 y 5, o NE');
+      input.value = textoNota(anterior); return;
+    }
+    valor = Math.floor(n * 10 + 1e-7) / 10;
+  }
+  if (valor === (anterior === undefined ? '' : anterior)) { input.value = textoNota(anterior); return; }
+  const reg = (notas.mapa[id] = notas.mapa[id] || {});
+  if (valor === '') delete reg[actividad]; else reg[actividad] = valor;
   try {
-    await escribir({action:'saveGrade', grupo: gid, periodo, estudianteId: id, actividad, valor: n});
-    input.value = (Math.floor(n * 10 + 1e-7) / 10).toFixed(1);
-    input.parentElement.classList.toggle('baja', n < 3);
+    await escribir({action:'saveGrade', grupo: gid, periodo, estudianteId: id, actividad, valor});
+    input.value = textoNota(valor);
+    const td = input.parentElement;
+    td.classList.toggle('baja', valor === 'NE' || (valor !== '' && valor < 3) && !esNiv);
+    td.classList.toggle('ne', valor === 'NE');
     refrescarFila(id);
   } catch (e) {
-    if (anterior !== undefined) { notas.mapa[id][actividad] = anterior; input.value = Number(anterior).toFixed(1); }
-    else { delete notas.mapa[id][actividad]; input.value = ''; }
+    if (anterior !== undefined) reg[actividad] = anterior; else delete reg[actividad];
+    input.value = textoNota(anterior);
+    if (e.message === 'periodo_cerrado') estadoGuardado('err', 'El periodo está cerrado: ábrelo para cambiar notas');
     refrescarFila(id);
   }
 }
@@ -1197,7 +1404,20 @@ function instalarApp() {
 }
 
 /* ═══ ARRANQUE ═══ */
-if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+// Aviso de nueva versión: cuando el service worker nuevo toma el control (no en la
+// primera instalación), se ofrece recargar. Se revisa al volver a la app y cada 30 min.
+if ('serviceWorker' in navigator) window.addEventListener('load', () => {
+  let habia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!habia) { habia = true; return; }
+    document.getElementById('updateBanner').classList.add('show');
+  });
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => {
+    if (!r) return;
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update(); });
+    setInterval(() => r.update(), 30 * 60 * 1000);
+  });
+});
 document.getElementById('pwd').addEventListener('keydown', e => { if (e.key === 'Enter') entrar(); });
 if (PWD) iniciar(); else document.getElementById('vLogin').classList.remove('hidden');
 </script>
