@@ -139,7 +139,7 @@ const notaSinActividad = run(`saveGrade('1004', '1', '${idAna}', 'Práctica 1', 
 afirmar('la actividad de Física no sirve en Química', notaSinActividad.error === 'actividad_no_existe', notaSinActividad);
 const verif = resp(run(`doPost({postData:{contents:JSON.stringify({action:'verificar',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('verificar responde ok con la clave correcta', verif.ok === true, verif);
-afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '3');
+afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '5');
 
 
 // ── Grupos: un curso con dos asignaturas debe nombrarlas ──
@@ -214,6 +214,82 @@ const mat = libros[libroId].hojas['Matriculas'].datos;
 afirmar('el cambio queda en la hoja Matriculas', mat.length === 2 && mat[1][1] === '1004' && mat[1][2] === '1005' && mat[1][3] === '2027-05-03', mat);
 afirmar('la asistencia anterior se queda en su curso', run(`getAttendanceCurso('${idFisica}')`).length === 1);
 
+
+
+// ── NE, nivelación, cierre de periodo y acumulado (Art. 28.5) ──
+run(`saveGrupos(getGrupos().concat([{id:'gA',curso:'1106',asignatura:'Química',activo:true}]))`);
+run(`addStudent('1106','Eva Prueba')`);
+const idEva = run(`getStudents('1106')`)[0].id;
+run(`saveCategorias('gA','1',[{nombre:'Talleres',peso:50,actividades:['T1','T2']},{nombre:'Examen',peso:50,actividades:['E1']}])`);
+run(`saveCategorias('gA','2',[{nombre:'Talleres',peso:100,actividades:['T3']}])`);
+afirmar('NE se acepta como nota', run(`saveGrade('gA','1','${idEva}','T1','ne')`).ok === true);
+run(`saveGrade('gA','1','${idEva}','T2', 4)`); run(`saveGrade('gA','1','${idEva}','E1', 2.9)`);
+run(`saveGrade('gA','2','${idEva}','T3', 4.5)`);
+afirmar('getGrades devuelve NE como texto', run(`getGrades('gA','1')`).some(n => n.valor === 'NE'));
+const ac1 = run(`getAcumulado('gA')`).estudiantes.find(e => e.estudianteId === idEva);
+// P1: Talleres (0+4)/2 = 2 · 50 + 2.9 · 50 = 2.45 → 2.4; P2 4.5 ≥ 4.0 → P1 sube a 3.0 (Art. 28.5)
+afirmar('NE cuenta como 0 y la definitiva se trunca a un decimal', ac1.periodos[0].calculada === 2.4, ac1.periodos[0]);
+afirmar('Art. 28.5: Bajo seguido de Alto queda en 3.0', ac1.periodos[0].efectiva === 3.0 && ac1.periodos[0].ajustada === true && ac1.periodos[0].original === 2.4, ac1.periodos[0]);
+afirmar('acumulado = promedio de periodos con nota, truncado', ac1.acumulado === 3.7, ac1.acumulado);
+afirmar('la nivelación no acepta NE', run(`saveGrade('gA','2','${idEva}','§nivelacion','NE')`).error === 'valor_invalido');
+run(`saveGrade('gA','2','${idEva}','T3', 3.5)`);
+run(`saveGrade('gA','1','${idEva}','§nivelacion', 3.2)`);
+const ac2 = run(`getAcumulado('gA')`).estudiantes.find(e => e.estudianteId === idEva);
+afirmar('la nivelación reemplaza la definitiva del periodo', ac2.periodos[0].nivelacion === 3.2 && ac2.periodos[0].efectiva === 3.2 && ac2.periodos[0].calculada === 2.4, ac2.periodos[0]);
+afirmar('borrar una nota con valor vacío', run(`saveGrade('gA','1','${idEva}','§nivelacion','')`).ok === true && run(`getAcumulado('gA')`).estudiantes.find(e => e.estudianteId === idEva).periodos[0].nivelacion === null);
+afirmar('cerrar un periodo', run(`setCierre('gA','1',true)`).cerrados.join() === '1');
+afirmar('periodo cerrado no acepta notas', run(`saveGrade('gA','1','${idEva}','T2', 5)`).error === 'periodo_cerrado');
+afirmar('periodo cerrado no acepta cambios de categorías', run(`saveCategorias('gA','1',[{nombre:'X',peso:100,actividades:[]}])`).error === 'periodo_cerrado');
+const sinConf = resp(run(`doPost({postData:{contents:JSON.stringify({action:'setCierre',grupo:'gA',periodo:'2',cerrado:true,pwd:'clave-prueba'})}}).getContent()`));
+afirmar('cerrar un periodo sin volver a escribir la contraseña se rechaza', sinConf.error === 'confirmacion_incorrecta', sinConf);
+const malaConf = resp(run(`doPost({postData:{contents:JSON.stringify({action:'setCierre',grupo:'gA',periodo:'2',cerrado:true,confirmacion:'otra',pwd:'clave-prueba'})}}).getContent()`));
+afirmar('con contraseña de confirmación equivocada se rechaza', malaConf.error === 'confirmacion_incorrecta', malaConf);
+const buenaConf = resp(run(`doPost({postData:{contents:JSON.stringify({action:'setCierre',grupo:'gA',periodo:'2',cerrado:true,confirmacion:'clave-prueba',pwd:'clave-prueba'})}}).getContent()`));
+afirmar('con la contraseña de confirmación se cierra', buenaConf.ok === true && buenaConf.cerrados.includes('2'), buenaConf);
+run(`setCierre('gA','2',false)`);
+afirmar('abrir el periodo de nuevo', run(`setCierre('gA','1',false)`).cerrados.length === 0 && run(`saveGrade('gA','1','${idEva}','T2', 4.1)`).ok === true);
+
+
+// ── Datos para informes, configuración y copia de seguridad ──
+run(`markAttendance('gA','2027-02-01','${idEva}','P')`); run(`markAttendance('gA','2027-02-02','${idEva}','E')`);
+const di = run(`getDatosInforme('gA')`);
+const diEva = di.estudiantes.find(e => e.id === idEva);
+afirmar('datos de informe: grupo, periodos y estudiante con acumulado', di.grupo.curso === '1106' && di.periodos.length === 4 && diEva.acumulado !== null, {grupo: di.grupo, acumulado: diEva.acumulado});
+afirmar('datos de informe: asistencia del año y por periodo con fechas', diEva.asistencia.anio.clases === 2 && diEva.asistencia.anio.evasiones === 1 && diEva.asistencia.periodos[0].asistencias === 1, diEva.asistencia);
+afirmar('datos de informe: estructura de categorías por periodo', di.estructura['1'].length === 2, di.estructura['1']);
+afirmar('config por defecto', run(`getConfig()`).area === 'Ciencias Naturales');
+const cfg = run(`saveConfig({institucion:'Colegio de Prueba', docente:'Docente Prueba', area:'Química', ciudad:'Bogotá D.C.', logo:'data:image/png;base64,iVBORw0KGgo='})`);
+afirmar('guardar datos institucionales con logo', cfg.ok && cfg.config.institucion === 'Colegio de Prueba' && cfg.config.logo.startsWith('data:image/png') && cfg.config.propuesta === false, cfg);
+afirmar('un logo que no es imagen se rechaza', run(`saveConfig({logo:'javascript:alert(1)'})`).error === 'logo_invalido');
+afirmar('un logo demasiado grande se rechaza', run(`saveConfig({logo:'data:image/png;base64,' + 'A'.repeat(50000)})`).error === 'logo_invalido');
+const bk = run(`backupCSV()`);
+afirmar('backup trae todas las hojas', bk.csv.includes('### Estudiantes') && bk.csv.includes('### Notas') && bk.csv.includes('Eva Prueba'));
+
+
+// ── Copiar la estructura de notas ──
+run(`saveGrupos(getGrupos().concat([{id:'gB',curso:'1107',asignatura:'Química',activo:true}]))`);
+const cp = run(`copyCategorias('gA','1',[{grupo:'gB',periodo:'1'},{grupo:'gB',periodo:'2'},{grupo:'gA',periodo:'2'},{grupo:'noexiste',periodo:'1'}])`);
+afirmar('copia la estructura solo a destinos vacíos', cp.ok && cp.copiados.length === 2 && cp.omitidos.some(o => o.grupo === 'gA' && o.motivo === 'ya_tiene_categorias') && cp.omitidos.some(o => o.motivo === 'no_existe'), cp);
+afirmar('el destino queda con las mismas categorías y actividades', JSON.stringify(run(`getCategorias('gB','2')`)) === JSON.stringify(run(`getCategorias('gA','1')`)));
+afirmar('copiar desde un periodo sin categorías se rechaza', run(`copyCategorias('gB','4',[{grupo:'gA',periodo:'4'}])`).error === 'origen_vacio');
+
+// ── Portal de consulta por código (público) ──
+const filaAna = libros[libroId].hojas['Estudiantes'].datos.find(f => f[0] === idAna);
+const codAna = String(filaAna[3]);
+const inactiva = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna}'})}}).getContent()`));
+afirmar('un estudiante inactivo no aparece en el portal', inactiva.error === 'no_encontrado', inactiva);
+run(`setStudentActive('${idAna}', true)`);
+const cons = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna.toLowerCase().slice(0,3)}-${codAna.slice(3)}'})}}).getContent()`));
+afirmar('consulta sin contraseña con el código (sin importar mayúsculas ni guion)', cons.ok === true && cons.estudiante.curso === '1005', cons);
+afirmar('la consulta muestra el nombre abreviado, no el completo', cons.estudiante.nombre === 'Ana P.', cons.estudiante.nombre);
+const consQ = cons.asignaturas.find(a => a.asignatura.toLowerCase() === 'química');
+const p1 = consQ && consQ.periodos.find(p => p.periodo === '1');
+afirmar('la consulta trae las notas por categoría y la definitiva del periodo', p1 && p1.definitiva !== null && p1.categorias.some(c => c.actividades.some(a => a.nombre === 'Taller 1' && a.nota === 3.8)), JSON.stringify(p1));
+afirmar('la consulta usa los periodos del año', cons.periodos.length === 4, cons.periodos.map(p => p.nombre));
+afirmar('la consulta no devuelve IDs internos ni el nombre completo', !JSON.stringify(cons).includes(idAna) && !JSON.stringify(cons).includes('Pérez'));
+const noExiste = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'ZZZZZZ'})}}).getContent()`));
+afirmar('código inexistente responde no_encontrado', noExiste.error === 'no_encontrado', noExiste);
+
 // Límite de intentos: 10 fallos bloquean; ni la clave correcta entra durante el bloqueo
 const fallidos = [];
 for (let i = 0; i < 9; i++) fallidos.push(run(`doPost({postData:{contents:JSON.stringify({action:'getStudents',curso:'1004',pwd:'mal'})}}).getContent()`));
@@ -224,6 +300,13 @@ const bloqueada = run(`doPost({postData:{contents:JSON.stringify({action:'getStu
 afirmar('con bloqueo activo, ni la clave correcta entra', bloqueada.includes('demasiados_intentos'), bloqueada);
 const doGetRes = run(`doGet({parameter:{}}).getContent()`);
 afirmar('doGet ya no devuelve datos (solo estado)', !doGetRes.includes('nombre') && doGetRes.includes('HBMol'), doGetRes);
+
+
+// Bloqueo del portal: 30 códigos fallidos bloquean, y el bloqueo responde igual que un código inexistente
+for (let i = 0; i < 29; i++) run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'XXXXX${i % 10}'})}}).getContent()`);
+const trasBloqueo = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna}'})}}).getContent()`));
+afirmar('con el portal bloqueado, un código válido responde igual que uno inexistente', trasBloqueo.error === 'no_encontrado', trasBloqueo);
+afirmar('el bloqueo del portal queda en el Log', libros[libroId].hojas['Log'].datos.some(f => f[1] === 'consulta_bloqueada'));
 
 
 console.log(fallos ? `\n${fallos} prueba(s) fallaron` : '\nTodas las pruebas pasaron');

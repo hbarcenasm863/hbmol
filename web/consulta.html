@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Consulta de notas · HBMol</title>
+<meta name="description" content="Consulta de notas y asistencia para estudiantes y acudientes, con el código del estudiante.">
+<meta name="theme-color" content="#1a2e5a">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script>
+  // Antes de pintar: si la página está dentro de otra (Google Sites), modo insertado.
+  try { if (window.self !== window.top) document.documentElement.classList.add('insertado'); }
+  catch (e) { document.documentElement.classList.add('insertado'); }
+</script>
+<style>
+:root{--navy:#1a2e5a;--navy2:#243870;--cyan:#22d3ee;--cyan-dk:#0b7192;--bg:#f4f6fb;--bord:#e2e8f2;--txt:#1e293b;--mut:#5a6a85;
+  --ok:#16a34a;--warn:#c2410c;--err:#b91c1c;--vio:#6d28d9;--eva:#0e7490}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+button,input{font:inherit}
+.hidden{display:none!important}
+header{background:var(--navy);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:12px}
+header img{width:40px;height:40px;border-radius:10px}
+header b{display:block;font-size:1.05rem}
+header small{color:var(--cyan);font-size:.78rem}
+main{max-width:860px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-left)) 40px}
+.card{background:#fff;border:1px solid var(--bord);border-radius:14px;padding:16px;margin-bottom:14px}
+h1{font-size:1.2rem;color:var(--navy);margin:0 0 6px}
+.muted{color:var(--mut);font-size:.88rem}
+.buscar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.buscar input{flex:1;min-width:180px;border:1px solid var(--bord);border-radius:10px;padding:11px 14px;font-size:1.25rem;letter-spacing:.2em;text-transform:uppercase;font-family:ui-monospace,Consolas,monospace}
+.btn{background:var(--navy);color:#fff;border:0;border-radius:10px;padding:11px 18px;cursor:pointer;min-height:46px;font-weight:600}
+.btn.sec{background:#fff;color:var(--navy);border:1px solid var(--bord)}
+.btn:disabled{opacity:.6;cursor:default}
+.msg{min-height:1.2em;margin-top:10px;font-size:.92rem}
+.msg.err{color:var(--err)}
+.est{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.est .nom{font-size:1.15rem;font-weight:700;color:var(--navy)}
+.est .acc{margin-left:auto;display:flex;gap:8px}
+.asig h2{margin:0;font-size:1.05rem;color:var(--navy);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.chip{display:inline-block;border-radius:999px;padding:3px 12px;font-weight:700;font-variant-numeric:tabular-nums;font-size:.95rem}
+.n-alta{background:#dcfce7;color:#166534}.n-media{background:#dbeafe;color:#1e40af}.n-basica{background:#fef9c3;color:#713f12}.n-baja{background:#fee2e2;color:#991b1b}.n-nd{background:#f1f5f9;color:var(--mut)}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.seg button{border:1px solid var(--bord);background:#fff;color:var(--navy);border-radius:999px;padding:7px 14px;cursor:pointer;min-height:38px}
+.seg button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{padding:8px 10px;border-bottom:1px solid var(--bord);text-align:left}
+th{font-size:.74rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);font-weight:600}
+td.v{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+tr.cat td{background:#f8fafc;font-weight:600;color:var(--navy)}
+td.vacia{color:var(--mut);font-weight:400}
+.def{display:flex;justify-content:space-between;align-items:center;padding:12px 10px 4px;font-weight:700;color:var(--navy)}
+.asis{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:12px}
+.asis div{border:1px solid var(--bord);border-radius:10px;padding:8px;text-align:center}
+.asis b{display:block;font-size:1.3rem;font-variant-numeric:tabular-nums}
+.asis span{font-size:.72rem;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.asis .ok b{color:var(--ok)}.asis .err b{color:var(--err)}.asis .warn b{color:var(--warn)}.asis .eva b{color:var(--eva)}.asis .vio b{color:var(--vio)}
+footer{max-width:860px;margin:0 auto;padding:0 16px 30px;color:var(--mut);font-size:.78rem;line-height:1.5}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+/* Insertada en Google Sites (dentro de un iframe): la página de Sites ya tiene
+   su propio encabezado, así que se oculta el de la consulta y se compacta. */
+html.insertado,html.insertado body{background:transparent}
+html.insertado header{display:none}
+html.insertado main{padding-top:4px;padding-bottom:12px}
+html.insertado footer{padding-bottom:12px}
+</style>
+</head>
+<body>
+<header>
+  <img src="icon-192.png" alt="HBMol">
+  <div><b>HBMol · Consulta de notas</b><small>Para estudiantes y acudientes</small></div>
+</header>
+
+<main>
+  <section class="card" id="vBuscar">
+    <h1>Consulta tus notas y tu asistencia</h1>
+    <p class="muted" style="margin:0">Escribe el código de 6 caracteres que te entregó tu docente (está en el sticker del cuaderno). Las notas se muestran tal como están guardadas en este momento.</p>
+    <form class="buscar" onsubmit="event.preventDefault();consultar()">
+      <label for="codigo" class="hidden">Código del estudiante</label>
+      <input id="codigo" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Q7K4M2" inputmode="text">
+      <button class="btn" id="btnBuscar" type="submit">Consultar</button>
+    </form>
+    <div class="msg" id="msg" role="status"></div>
+  </section>
+
+  <section id="vResultado" class="hidden"></section>
+</main>
+
+<footer>
+  Esta consulta muestra solo los datos del estudiante dueño del código. No compartas tu código.
+  Los datos personales se tratan según la Ley 1581 de 2012. Si ves algo que no corresponde, habla con tu docente.
+</footer>
+
+<script>
+/* Misma URL de Apps Script que web/index.html. La consulta es la única acción pública del backend. */
+const API_URL = 'https://script.google.com/macros/s/AKfycbz3FixoJNfhvE96yzOAUw08Kf-hFQCdQAdisff5eKOJ8ztqXXOdGb0pdFBbXE7RgTTcCg/exec';
+
+let datos = null;
+let periodoSel = {};   // asignatura → periodo elegido
+
+function escapar(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function nota(n) { return n === null || n === undefined ? '—' : n === 'NE' ? 'NE' : (Math.floor(n * 10 + 1e-7) / 10).toFixed(1); }
+function claseNota(n) { return n === null || n === undefined ? 'n-nd' : n >= 4.6 ? 'n-alta' : n >= 4.0 ? 'n-media' : n >= 3.0 ? 'n-basica' : 'n-baja'; }
+function nivel(n) { return n === null || n === undefined ? 'Sin notas' : n >= 4.6 ? 'Superior' : n >= 4.0 ? 'Alto' : n >= 3.0 ? 'Básico' : 'Bajo'; }
+function fechaCorta(iso) { return iso ? new Date(iso + 'T12:00:00').toLocaleDateString('es-CO', {day:'numeric', month:'short'}) : ''; }
+function hoy() { return new Intl.DateTimeFormat('en-CA', {timeZone:'America/Bogota'}).format(new Date()); }
+function msg(t, err) { const m = document.getElementById('msg'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
+
+async function consultar(codigo) {
+  codigo = (codigo || document.getElementById('codigo').value).toUpperCase().replace(/[\s-]/g, '');
+  if (codigo.length !== 6) return msg('El código tiene 6 caracteres.', true);
+  const btn = document.getElementById('btnBuscar'); btn.disabled = true;
+  msg('Consultando…');
+  try {
+    const r = await fetch(API_URL, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body: JSON.stringify({action:'consultar', codigo})}).then(x => x.json());
+    if (r.error) {
+      msg(r.error === 'no_encontrado'
+        ? 'No encontramos ese código. Revísalo letra por letra; si estás seguro de que es correcto, intenta de nuevo en unos minutos.'
+        : 'No se pudo consultar en este momento. Intenta más tarde.', true);
+      return;
+    }
+    datos = r;
+    try { sessionStorage.setItem('hbmol_consulta', codigo); } catch (e) {}
+    msg('');
+    pintar();
+  } catch (e) {
+    msg('No hay conexión. Revisa tu internet e intenta de nuevo.', true);
+  } finally { btn.disabled = false; }
+}
+
+function periodoInicial(a) {
+  const h = hoy();
+  const actual = datos.periodos.find(p => p.desde && p.hasta && h >= p.desde && h <= p.hasta);
+  const conNotas = a.periodos.filter(p => p.definitiva !== null).map(p => p.periodo);
+  if (actual && (conNotas.includes(actual.periodo) || !conNotas.length)) return actual.periodo;
+  return conNotas.length ? conNotas[conNotas.length - 1] : datos.periodos[0].periodo;
+}
+
+function pintar() {
+  document.getElementById('vBuscar').classList.add('hidden');
+  const v = document.getElementById('vResultado');
+  v.classList.remove('hidden');
+  window.scrollTo(0, 0);
+  const e = datos.estudiante;
+  v.innerHTML = `
+    <div class="card est">
+      <div><div class="nom">${escapar(e.nombre)}</div><div class="muted">Curso ${escapar(e.curso)} · ${escapar(datos.anio)} · consultado ${escapar(datos.consultado)}</div></div>
+      <div class="acc">
+        <button class="btn sec" onclick="actualizar()">Actualizar</button>
+        <button class="btn sec" onclick="salir()">Salir</button>
+      </div>
+    </div>` +
+    (datos.asignaturas.length ? datos.asignaturas.map((a, i) => pintarAsignatura(a, i)).join('')
+      : '<div class="card muted">Aún no hay asignaturas con notas para este curso.</div>');
+}
+
+function pintarAsignatura(a, i) {
+  if (!periodoSel[i]) periodoSel[i] = periodoInicial(a);
+  const p = a.periodos.find(x => x.periodo === periodoSel[i]) || a.periodos[0];
+  const info = datos.periodos.find(x => x.periodo === p.periodo) || {};
+  const filas = p.categorias.map(c =>
+    `<tr class="cat"><td>${escapar(c.nombre)} <span class="muted">(${c.peso}%)</span></td><td class="v">${nota(c.promedio)}</td></tr>` +
+    c.actividades.map(act => `<tr><td style="padding-left:22px">${escapar(act.nombre)}</td>
+      <td class="v ${act.nota === null ? 'vacia' : ''}" ${act.nota === 'NE' ? 'title="No entregó: cuenta como 0"' : ''}>${act.nota === null ? 'Sin nota' : act.nota === 'NE' ? 'No entregó' : nota(act.nota)}</td></tr>`).join('')
+  ).join('');
+  const as = p.asistencia;
+  return `
+    <section class="card asig">
+      <h2>${escapar(a.asignatura)} <span class="chip ${claseNota(a.promedio)}" title="Promedio de los periodos con notas">${nota(a.promedio)}</span>
+        <span class="muted" style="font-weight:400">promedio de los periodos</span></h2>
+      <div class="seg" role="tablist">${datos.periodos.map(x =>
+        `<button role="tab" class="${x.periodo === p.periodo ? 'on' : ''}" aria-selected="${x.periodo === p.periodo}" onclick="elegir(${i},'${x.periodo}')">${escapar(x.nombre)}</button>`).join('')}</div>
+      ${info.desde ? `<div class="muted" style="margin-bottom:8px">${fechaCorta(info.desde)} – ${fechaCorta(info.hasta)}</div>` : ''}
+      ${p.categorias.length ? `<table><thead><tr><th>Actividad</th><th style="text-align:right">Nota</th></tr></thead><tbody>${filas}</tbody></table>
+        <div class="def"><span>Nota del periodo · ${nivel(p.definitiva)}</span><span class="chip ${claseNota(p.definitiva)}">${nota(p.definitiva)}</span></div>
+        ${p.nivelado ? '<p class="muted" style="margin:0 10px">Periodo nivelado: cuenta la nota de la nivelación.</p>' : ''}
+        ${p.ajustada ? '<p class="muted" style="margin:0 10px">La nota del periodo queda en 3.0 por el parágrafo 1 del Art. 28.5 (mejoró en el periodo siguiente).</p>' : ''}`
+        : '<p class="muted">Este periodo aún no tiene actividades.</p>'}
+      ${as ? `<div class="asis" aria-label="Asistencia del periodo">
+        <div class="ok"><b>${as.asistencias}</b><span>Asistencias</span></div>
+        <div class="err"><b>${as.inasistencias}</b><span>Inasistencias</span></div>
+        <div class="warn"><b>${as.retardos}</b><span>Retardos</span></div>
+        <div class="eva"><b>${as.evasiones}</b><span>Evasiones</span></div>
+        <div class="vio"><b>${as.justificadas}</b><span>Justificadas</span></div>
+      </div>` : '<p class="muted">La asistencia por periodo aparece cuando el docente registra las fechas de los periodos.</p>'}
+    </section>`;
+}
+
+function elegir(i, periodo) { periodoSel[i] = periodo; pintar(); }
+function actualizar() { periodoSel = {}; try { consultar(sessionStorage.getItem('hbmol_consulta') || ''); } catch (e) {} }
+function salir() {
+  datos = null; periodoSel = {};
+  try { sessionStorage.removeItem('hbmol_consulta'); } catch (e) {}
+  document.getElementById('vResultado').classList.add('hidden');
+  document.getElementById('vBuscar').classList.remove('hidden');
+  document.getElementById('codigo').value = '';
+  msg('');
+}
+// Al recargar la página en la misma pestaña se repite la consulta; al cerrar la pestaña se olvida el código.
+try { const c = sessionStorage.getItem('hbmol_consulta'); if (c) consultar(c); } catch (e) {}
+</script>
+</body>
+</html>

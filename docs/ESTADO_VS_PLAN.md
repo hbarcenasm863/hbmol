@@ -21,6 +21,8 @@ Revisión del 15 de diciembre de 2026, comparando este repositorio con `gestionq
 | Periodos del año (1 a 6, con fechas), propuestos desde el año anterior | `getPeriodos` / `savePeriodos`, módulo Cursos |
 | Dos asignaturas en un mismo curso, con asignatura obligatoria | `saveGrupos`, botón «+ Otra asignatura» |
 | Cambio de curso con revisión nota por nota (pasa o se queda) e historial | `previewTransfer` / `transferStudent`, hoja `Matriculas` |
+| Portal de consulta por código para estudiantes y acudientes (notas y asistencia en vivo, nombre abreviado, límite de intentos) | `consultarCodigo`, `web/consulta.html` |
+| Logo de HBMol en el inicio de sesión, la barra lateral y el portal | `web/` |
 
 ## Falta, por etapa del plan
 
@@ -42,7 +44,6 @@ Revisión del 15 de diciembre de 2026, comparando este repositorio con `gestionq
 - Directorio de docentes, inicio de sesión por docente con token y hojas por docente (§3.1, §8). Depende de las preguntas 1 y 5.
 
 **Etapa 6 y §13**
-- Portal del estudiante con límite de intentos y datos mínimos (§13.3). Depende de la pregunta 6.
 - Librerías externas dentro del repositorio o con `integrity` (§13.5).
 
 ## Preguntas que siguen abiertas (§11 del plan)
@@ -52,6 +53,40 @@ Revisión del 15 de diciembre de 2026, comparando este repositorio con `gestionq
 3. ~~Número de periodos y fechas de 2027.~~ Se definen en la app, en el módulo Cursos.
 4. ~~Notas en traslados~~: el docente decide nota por nota en la ventana de cambio de curso.
 5. Otros docentes.
-6. Portal del estudiante.
+6. ~~Portal del estudiante~~: hecho (`consulta.html`). Falta decidir si muestra observaciones del docente.
 7. Nombre definitivo del repositorio.
 8. Consulta a rectoría o a la SED sobre la Directiva 002.
+
+## Comparación con GestiónQM (lo que hoy usa el docente)
+
+| Función de GestiónQM | En HBMol |
+|---|---|
+| Asistencia diaria, todos presentes o ausentes, tabla histórica | ✅ |
+| Guardar sin conexión e indicador de guardado | ✅ Cola sin conexión para asistencia y notas |
+| Consolidado de asistencia y exportación | ✅ Por periodo o año, en documento y CSV |
+| Notas por actividades y pesos | ✅ Con categorías y porcentajes |
+| NE («no entregó») | ✅ Cuenta como 0 |
+| Nivelación, acumulado con el Art. 28.5 y sustentación del Art. 28.15 | ✅ Misma regla en app, portal e informes |
+| Bloqueo de periodo (🔒) | ✅ Cerrar o abrir pide la contraseña |
+| Sistematizadora, exportar notas, copia de seguridad | ✅ Sistematizadora con un decimal truncado |
+| Informes: individual, grupo, final de año, sustentación, citaciones, lista para nivelar, acta de firmas, boletines PDF | ✅ |
+| Comparativas entre cursos con gráficas | ❌ Falta (hay listas de todos los cursos) |
+| Importar notas desde un archivo JSON | ❌ No se trajo; se puede pegar desde Excel |
+| Stickers con QR | ✅ |
+| Fechas de los periodos | ✅ De 1 a 6 periodos |
+| Gestión de cursos | ✅ Varias asignaturas por curso |
+| Cambio de curso | ✅ Revisión nota por nota |
+| Portal de consulta por código | ✅ Más seguro, con asistencia |
+| Bloqueo automático y aviso de nueva versión | ✅ |
+
+## Mejoras adicionales posibles
+
+1. ~~Copiar la estructura de notas~~ ✅ hecho («Copiar esta estructura a…» en Categorías).
+2. ~~Pegar una columna de notas desde Excel~~ ✅ hecho (columna o bloque).
+3. ~~Alertas tempranas~~ ✅ hecho (Informes → Alertas del curso).
+4. **Días de clase por grupo**: avisar si un día de clase quedó sin asistencia.
+5. **Historial de cambios de cada nota** (quién, cuándo y el valor anterior), visible para el docente.
+6. **Observación del docente por estudiante y periodo**, que se vea en el informe y, si se decide, en el portal.
+7. **QR del sticker que abra el portal** con el código ya escrito, sin que el código quede en el historial del navegador.
+8. **Respaldo automático diario** del libro del año en Drive.
+9. **Modo oscuro** en la app del docente.
