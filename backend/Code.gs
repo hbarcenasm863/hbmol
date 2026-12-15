@@ -916,17 +916,39 @@ function consultarCodigo(codigo) {
   };
 }
 
-// ═══ CONFIGURACIÓN DE INFORMES ═══════════════════════════════
-// Datos que salen en el encabezado y las firmas de los documentos.
-const CLAVES_CONFIG = ['institucion', 'docente', 'area', 'ciudad', 'logoColegio'];
-function getConfig() {
-  const c = { institucion: '', docente: '', area: 'Ciencias Naturales', ciudad: 'Bogotá D.C.', logoColegio: 'si' };
-  filas_('Config').forEach(function (f) { if (CLAVES_CONFIG.indexOf(String(f[0])) >= 0) c[String(f[0])] = String(f[1]); });
+// ═══ DATOS INSTITUCIONALES DEL AÑO ═══════════════════════════
+// Colegio, docente, área, ciudad y logo del colegio. Se guardan en el libro de
+// cada año (hoja Config) y salen en informes y boletines. El logo lo sube el
+// docente (imagen pequeña, guardada como dato). Si el año aún no los tiene, se
+// proponen los del año anterior.
+const CLAVES_CONFIG = ['institucion', 'docente', 'area', 'ciudad', 'logo'];
+const MAX_LOGO = 45000;   // caracteres: una celda de Sheets admite 50.000
+
+function leerConfig_(ss) {
+  const sh = ss.getSheetByName('Config');
+  const c = {};
+  if (!sh || sh.getLastRow() < 2) return c;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function (f) {
+    if (CLAVES_CONFIG.indexOf(String(f[0])) >= 0 && String(f[1]) !== '') c[String(f[0])] = String(f[1]);
+  });
   return c;
+}
+function getConfig() {
+  const base = { institucion: '', docente: '', area: 'Ciencias Naturales', ciudad: 'Bogotá D.C.', logo: '', propuesta: false };
+  const actual = leerConfig_(libro_());
+  if (Object.keys(actual).length) return Object.assign(base, actual);
+  const idAnterior = PropertiesService.getScriptProperties().getProperty(PREFIJO_LIBRO + (Number(anioActual_()) - 1));
+  if (idAnterior) {
+    const previa = leerConfig_(SpreadsheetApp.openById(idAnterior));
+    if (Object.keys(previa).length) return Object.assign(base, previa, { propuesta: true });
+  }
+  return base;
 }
 function saveConfig(cfg) {
   cfg = cfg || {};
-  const filas = CLAVES_CONFIG.map(function (k) { return [k, limpiarTexto_(cfg[k]).slice(0, 120)]; });
+  const logo = String(cfg.logo || '');
+  if (logo && (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(logo) || logo.length > MAX_LOGO)) return { error: 'logo_invalido' };
+  const filas = CLAVES_CONFIG.map(function (k) { return [k, k === 'logo' ? logo : limpiarTexto_(cfg[k]).slice(0, 120)]; });
   const sh = libro_().getSheetByName('Config');
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
   sh.getRange(2, 1, filas.length, 2).setNumberFormat('@');
@@ -996,6 +1018,29 @@ function backupCSV() {
   return { csv: partes.join('\n'), anio: anioActual_() };
 }
 
+// ═══ COPIAR LA ESTRUCTURA DE NOTAS ═══════════════════════════
+// Copia las categorías y actividades de un grupo y periodo a otros grupos o
+// periodos. Solo llena destinos vacíos (sin categorías) y abiertos, para no
+// borrar notas por error. Devuelve qué se copió y qué se omitió y por qué.
+function copyCategorias(grupoOrigen, periodoOrigen, destinos) {
+  const cats = getCategorias(grupoOrigen, periodoOrigen);
+  if (!cats.length) return { error: 'origen_vacio' };
+  if (!Array.isArray(destinos) || !destinos.length) return { error: 'sin_destinos' };
+  const grupos = getGrupos();
+  const copiados = [], omitidos = [];
+  destinos.forEach(function (dst) {
+    const g = String(dst && dst.grupo || ''), p = String(dst && dst.periodo || '');
+    if (!grupos.some(function (x) { return same_(x.id, g); }) || !p) { omitidos.push({ grupo: g, periodo: p, motivo: 'no_existe' }); return; }
+    if (same_(g, grupoOrigen) && same_(p, periodoOrigen)) return;
+    if (getCategorias(g, p).length) { omitidos.push({ grupo: g, periodo: p, motivo: 'ya_tiene_categorias' }); return; }
+    const r = saveCategorias(g, p, cats);
+    if (r.error) omitidos.push({ grupo: g, periodo: p, motivo: r.error });
+    else copiados.push({ grupo: g, periodo: p });
+  });
+  registrar_('copia_estructura', grupoOrigen, 'P' + periodoOrigen + ' → ' + copiados.length + ' destinos');
+  return { ok: true, copiados: copiados, omitidos: omitidos };
+}
+
 // ═══ ROUTER ══════════════════════════════════════════════════
 
 // Lecturas y escrituras van por POST: la contraseña viaja en el cuerpo, no en la URL.
@@ -1030,6 +1075,7 @@ function doPost(e) {
       case 'getCategorias':    return responder_(getCategorias(body.grupo, body.periodo));
       case 'saveCategorias':   return responder_(saveCategorias(body.grupo, body.periodo, body.categorias));
       case 'getGrades':        return responder_(getGrades(body.grupo, body.periodo));
+      case 'copyCategorias':   return responder_(copyCategorias(body.grupo, body.periodo, body.destinos));
       case 'getConfig':        return responder_(getConfig());
       case 'saveConfig':       return responder_(saveConfig(body.config));
       case 'getDatosInforme':  return responder_(getDatosInforme(body.grupo));

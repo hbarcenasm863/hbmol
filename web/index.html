@@ -154,6 +154,8 @@ th.niv{background:#f5f3ff;color:var(--vio)}
 .inf-barra{position:sticky;top:58px;z-index:15;justify-content:space-between}
 .cfg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
 .cfg-grid label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--mut)}
+.logo-prev{width:150px;height:64px;border:1px dashed var(--bord);border-radius:10px;display:flex;align-items:center;justify-content:center;background:#fff;overflow:hidden}
+.logo-prev img{max-width:100%;max-height:100%;object-fit:contain}
 #infDoc{overflow-x:auto}
 
 /* ── Periodos del año ── */
@@ -259,11 +261,12 @@ th.niv{background:#f5f3ff;color:var(--vio)}
             <button class="btn sec" onclick="agregarCategoriaEd()">+ Categoría</button>
             <span id="pTotalCats" class="muted"></span>
             <button class="btn" onclick="guardarEditorCategorias()">Guardar categorías</button>
+            <button class="btn sec" onclick="abrirCopiaEstructura()">Copiar esta estructura a…</button>
           </div>
           <div class="msg" id="msgCats"></div>
         </div>
         <div class="tabla-wrap" id="tablaNotas"></div>
-        <div class="muted" style="margin-top:8px">Enter baja a la fila siguiente; Shift+Enter sube. Las flechas también mueven la selección. Escribe NE si el estudiante no entregó (cuenta como 0). Cada categoría promedia sus actividades; la definitiva pondera las categorías por su porcentaje y se trunca a un decimal. Si escribes una nivelación, esa es la nota que cuenta en el periodo.</div>
+        <div class="muted" style="margin-top:8px">Puedes pegar una columna o un bloque de notas copiado de Excel. Enter baja a la fila siguiente; Shift+Enter sube. Las flechas también mueven la selección. Escribe NE si el estudiante no entregó (cuenta como 0). Cada categoría promedia sus actividades; la definitiva pondera las categorías por su porcentaje y se trunca a un decimal. Si escribes una nivelación, esa es la nota que cuenta en el periodo.</div>
       </section>
 
       <!-- ESTUDIANTES -->
@@ -299,9 +302,30 @@ th.niv{background:#f5f3ff;color:var(--vio)}
       </section>
 
       <section id="mCursos" class="hidden">
+        <p class="muted" style="margin:0 0 10px">Al empezar el año: 1) datos del colegio y del docente, 2) periodos y 3) cursos. Todo queda guardado en el libro de ese año.</p>
         <div class="card">
           <div class="row" style="justify-content:space-between;margin-bottom:6px">
-            <b>Periodos del año</b><span class="muted">Cuántos periodos tiene el año y sus fechas. Valen para todos los cursos.</span>
+            <b>1. Datos del colegio y del docente</b><span class="muted">Se guardan para este año y salen en informes, boletines y actas.</span>
+          </div>
+          <div id="avisoCfg"></div>
+          <div class="cfg-grid">
+            <label>Colegio<input type="text" id="cfgInstitucion" placeholder="Nombre del colegio"></label>
+            <label>Docente<input type="text" id="cfgDocente" placeholder="Nombre completo del docente"></label>
+            <label>Área<input type="text" id="cfgArea" placeholder="Ciencias Naturales"></label>
+            <label>Ciudad<input type="text" id="cfgCiudad" placeholder="Bogotá D.C."></label>
+          </div>
+          <div class="row" style="margin-top:10px;align-items:center">
+            <div class="logo-prev" id="cfgLogoPrev"><span class="muted">Sin logo</span></div>
+            <label class="btn sec" style="display:inline-flex;align-items:center">Subir logo del colegio<input type="file" id="cfgLogoArchivo" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="cargarLogoColegio(this)"></label>
+            <button class="btn sec" onclick="quitarLogoColegio()">Quitar logo</button>
+          </div>
+          <p class="muted" style="margin:6px 0 10px">PNG o JPG. Se reduce solo a un tamaño pequeño. Sin logo, los documentos usan el de HBMol.</p>
+          <button class="btn" onclick="guardarConfigInformes()">Guardar datos</button>
+          <div class="msg" id="msgCfg"></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px">
+            <b>2. Periodos del año</b><span class="muted">Cuántos periodos tiene el año y sus fechas. Valen para todos los cursos.</span>
           </div>
           <div id="avisoPeriodos"></div>
           <div class="row" style="margin-bottom:8px">
@@ -314,7 +338,7 @@ th.niv{background:#f5f3ff;color:var(--vio)}
         </div>
         <div class="card">
           <div class="row" style="justify-content:space-between;margin-bottom:6px">
-            <b>Cursos y asignaturas</b><span class="muted">Si das dos asignaturas en un mismo curso, agrega una fila por asignatura (botón «+ Otra asignatura»). Cada una tiene su propia asistencia y notas.</span>
+            <b>3. Cursos y asignaturas</b><span class="muted">Si das dos asignaturas en un mismo curso, agrega una fila por asignatura (botón «+ Otra asignatura»). Cada una tiene su propia asistencia y notas.</span>
           </div>
           <div id="editorCursos"></div>
           <div class="row" style="margin-top:8px">
@@ -324,19 +348,7 @@ th.niv{background:#f5f3ff;color:var(--vio)}
           <div class="msg" id="msgCursos"></div>
           <p class="muted" style="margin:8px 0 0">Desactivar un curso lo oculta, pero conserva su historial. Cambiar el número de un curso no cambia el curso de sus estudiantes: hazlo en Estudiantes.</p>
         </div>
-        <div class="card">
-          <b>Datos para los informes</b>
-          <p class="muted" style="margin:4px 0 10px">Salen en el encabezado y las firmas de los informes, boletines y actas.</p>
-          <div class="cfg-grid">
-            <label>Colegio<input type="text" id="cfgInstitucion" placeholder="Nombre del colegio"></label>
-            <label>Docente<input type="text" id="cfgDocente" placeholder="Nombre completo del docente"></label>
-            <label>Área<input type="text" id="cfgArea" placeholder="Ciencias Naturales"></label>
-            <label>Ciudad<input type="text" id="cfgCiudad" placeholder="Bogotá D.C."></label>
-          </div>
-          <label class="muted" style="display:block;margin:8px 0"><input type="checkbox" id="cfgLogo"> Usar el logo del colegio en los documentos (si no, el de HBMol)</label>
-          <button class="btn" onclick="guardarConfigInformes()">Guardar datos</button>
-          <div class="msg" id="msgCfg"></div>
-        </div>
+
       </section>
     </div>
   </div>
@@ -890,6 +902,59 @@ async function agregarActividad() {
 function celdaNota(r, c) {
   return document.querySelector(`#tablaNotas input[data-r="${r}"][data-c="${c}"]`);
 }
+
+/* ── Copiar la estructura de notas a otros cursos o periodos ── */
+function abrirCopiaEstructura() {
+  if (!categorias.length) return msgCats('Este periodo aún no tiene categorías para copiar', true);
+  const filas = gruposActivos().map(g => `<tr><td>${escapar(nombreGrupo(g))}</td>${periodos.map(p => {
+    const mismo = g.id === gid && p.periodo === periodo;
+    return `<td class="n"><input type="checkbox" class="chkCopia" data-g="${escapar(g.id)}" data-p="${p.periodo}" ${mismo ? 'disabled' : ''} aria-label="${escapar(nombreGrupo(g))} · ${escapar(p.nombre)}"></td>`;
+  }).join('')}</tr>`).join('');
+  document.getElementById('trContenido').innerHTML = `
+    <h3 id="trTitulo">Copiar la estructura de ${escapar(nombrePeriodo(periodo))} · ${escapar(nombreGrupo(grupoActual()))}</h3>
+    <p class="muted">Se copian las categorías, sus porcentajes y las actividades (sin notas). Solo se llenan los periodos que aún no tienen categorías y no están cerrados.</p>
+    <div style="overflow-x:auto"><table class="tr-tabla"><thead><tr><th>Curso</th>${periodos.map(p => `<th class="n">${escapar(p.nombre)}</th>`).join('')}</tr></thead><tbody>${filas}</tbody></table></div>
+    <div class="msg" id="msgCopia"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:8px">
+      <button class="btn sec" onclick="cerrarTraslado()">Cancelar</button>
+      <button class="btn" onclick="copiarEstructura()">Copiar</button>
+    </div>`;
+  tr = {copia: true};
+  document.getElementById('modalTraslado').classList.remove('hidden');
+}
+async function copiarEstructura() {
+  const destinos = [...document.querySelectorAll('.chkCopia:checked')].map(c => ({grupo: c.dataset.g, periodo: c.dataset.p}));
+  const m = document.getElementById('msgCopia');
+  if (!destinos.length) { m.textContent = 'Marca al menos un curso y periodo'; m.className = 'msg err'; return; }
+  try {
+    const r = await escribir({action:'copyCategorias', grupo: gid, periodo, destinos});
+    const motivos = {ya_tiene_categorias: 'ya tenía categorías', periodo_cerrado: 'está cerrado', no_existe: 'no existe'};
+    const nom = x => { const g = grupos.find(y => y.id === x.grupo); return (g ? nombreGrupo(g) : x.grupo) + ' · ' + nombrePeriodo(x.periodo); };
+    m.innerHTML = `Copiada a ${r.copiados.length} destino${r.copiados.length !== 1 ? 's' : ''}.` +
+      (r.omitidos.length ? '<br>Sin copiar: ' + r.omitidos.map(o => escapar(nom(o)) + ' (' + (motivos[o.motivo] || o.motivo) + ')').join(', ') + '.' : '');
+    m.className = 'msg';
+  } catch (e) { m.textContent = 'No se pudo copiar'; m.className = 'msg err'; }
+}
+
+/* ── Pegar una columna (o un bloque) de notas desde Excel ── */
+document.addEventListener('paste', async ev => {
+  const inp = ev.target;
+  if (!inp.matches || !inp.matches('#tablaNotas input[data-r]') || inp.readOnly) return;
+  const texto = (ev.clipboardData || window.clipboardData).getData('text');
+  if (!/[\t\n]/.test(texto.trim())) return;           // un solo valor: pegado normal
+  ev.preventDefault();
+  const filas = texto.replace(/\r/g, '').replace(/\n$/, '').split('\n').map(l => l.split('\t'));
+  const r0 = Number(inp.dataset.r), c0 = Number(inp.dataset.c);
+  let n = 0;
+  for (let i = 0; i < filas.length; i++) for (let j = 0; j < filas[i].length; j++) {
+    const destino = celdaNota(r0 + i, c0 + j);
+    if (!destino || destino.readOnly) continue;
+    destino.value = filas[i][j].trim();
+    await guardarNota(destino);
+    n++;
+  }
+  estadoGuardado('ok', n + ' nota' + (n !== 1 ? 's' : '') + ' pegadas ✓');
+});
 
 /* ── Panel de categorías ── */
 function togglePanelCats() {

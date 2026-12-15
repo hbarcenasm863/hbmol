@@ -2,6 +2,21 @@
 
 Constancia de cada sesión de trabajo (numeral 3.9 de la Directiva 002 de 2026). La más reciente va primero.
 
+## 2026-12-15 · Claude Code (sesión en la nube), cuarta parte
+
+**Qué se hizo** (pedido del docente: «agrega todo lo que falte para HBMol»)
+- **Notas:** NE, columna de nivelación, vista Acumulado (Art. 28.5 y sustentación del Art. 28.15), cierre de periodo con contraseña, cola sin conexión, «Todos ausentes», bloqueo automático y aviso de nueva versión. El cálculo es uno solo en el backend para la app, el portal y los informes, con un decimal truncado.
+- **Informes** (nuevo módulo): del periodo y final de año para padres, de grupo, final del curso, sustentación, citaciones, acta de notas y firmas, consolidado de asistencia, stickers, boletines PDF en ZIP y listas de todos los cursos. Exportes: sistematizadora con un decimal, notas CSV, asistencia CSV y copia de seguridad. «Revisé este documento» antes de imprimir.
+- **Datos del colegio y del docente** por año (colegio, docente, área, ciudad y logo que sube el docente), propuestos desde el año anterior. Se quitó el logo del colegio que venía dentro de la app.
+- **Mejoras:** copiar la estructura de notas a otros cursos o periodos, pegar notas desde Excel y alertas del curso.
+
+**Datos usados:** solo datos inventados.
+
+**Pendiente de revisión del docente**
+- Pegar `backend/Code.gs` en Apps Script y publicar una nueva versión (esquema 5: hojas `Cierres` y `Config`).
+- Al empezar 2027: llenar en Cursos los datos del colegio con el logo, los periodos y los cursos.
+- Revisar un informe y un boletín de prueba antes de entregarlos.
+
 ## 2026-12-15 · Claude Code (sesión en la nube), tercera parte
 
 **Qué se hizo**

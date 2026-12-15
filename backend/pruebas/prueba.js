@@ -258,10 +258,20 @@ afirmar('datos de informe: grupo, periodos y estudiante con acumulado', di.grupo
 afirmar('datos de informe: asistencia del año y por periodo con fechas', diEva.asistencia.anio.clases === 2 && diEva.asistencia.anio.evasiones === 1 && diEva.asistencia.periodos[0].asistencias === 1, diEva.asistencia);
 afirmar('datos de informe: estructura de categorías por periodo', di.estructura['1'].length === 2, di.estructura['1']);
 afirmar('config por defecto', run(`getConfig()`).area === 'Ciencias Naturales');
-const cfg = run(`saveConfig({institucion:'Colegio de Prueba', docente:'Docente Prueba', area:'Química', ciudad:'Bogotá D.C.', logoColegio:'no'})`);
-afirmar('guardar config', cfg.ok && cfg.config.institucion === 'Colegio de Prueba' && cfg.config.logoColegio === 'no', cfg);
+const cfg = run(`saveConfig({institucion:'Colegio de Prueba', docente:'Docente Prueba', area:'Química', ciudad:'Bogotá D.C.', logo:'data:image/png;base64,iVBORw0KGgo='})`);
+afirmar('guardar datos institucionales con logo', cfg.ok && cfg.config.institucion === 'Colegio de Prueba' && cfg.config.logo.startsWith('data:image/png') && cfg.config.propuesta === false, cfg);
+afirmar('un logo que no es imagen se rechaza', run(`saveConfig({logo:'javascript:alert(1)'})`).error === 'logo_invalido');
+afirmar('un logo demasiado grande se rechaza', run(`saveConfig({logo:'data:image/png;base64,' + 'A'.repeat(50000)})`).error === 'logo_invalido');
 const bk = run(`backupCSV()`);
 afirmar('backup trae todas las hojas', bk.csv.includes('### Estudiantes') && bk.csv.includes('### Notas') && bk.csv.includes('Eva Prueba'));
+
+
+// ── Copiar la estructura de notas ──
+run(`saveGrupos(getGrupos().concat([{id:'gB',curso:'1107',asignatura:'Química',activo:true}]))`);
+const cp = run(`copyCategorias('gA','1',[{grupo:'gB',periodo:'1'},{grupo:'gB',periodo:'2'},{grupo:'gA',periodo:'2'},{grupo:'noexiste',periodo:'1'}])`);
+afirmar('copia la estructura solo a destinos vacíos', cp.ok && cp.copiados.length === 2 && cp.omitidos.some(o => o.grupo === 'gA' && o.motivo === 'ya_tiene_categorias') && cp.omitidos.some(o => o.motivo === 'no_existe'), cp);
+afirmar('el destino queda con las mismas categorías y actividades', JSON.stringify(run(`getCategorias('gB','2')`)) === JSON.stringify(run(`getCategorias('gA','1')`)));
+afirmar('copiar desde un periodo sin categorías se rechaza', run(`copyCategorias('gB','4',[{grupo:'gA',periodo:'4'}])`).error === 'origen_vacio');
 
 // ── Portal de consulta por código (público) ──
 const filaAna = libros[libroId].hojas['Estudiantes'].datos.find(f => f[0] === idAna);

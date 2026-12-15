@@ -70,7 +70,7 @@ function idxPeriodo(d, p) { return d.periodos.findIndex(x => x.periodo === Strin
 /* ── Encabezado, pie y firmas de los documentos ── */
 function encabezado(d, titulo, badge) {
   const c = d.config || {};
-  const logo = c.logoColegio !== 'no' ? 'logo-colegio.jpg' : 'icon-192.png';
+  const logo = c.logo || 'icon-192.png';   // logo del colegio que subió el docente para este año
   return `<div class="cab"><img src="${logo}" alt="">
     <div class="cab-t"><b>${escapar(c.institucion || 'Informe académico')}</b>
       <span>${escapar(c.area || '')}${c.area ? ' — ' : ''}${escapar(d.grupo.asignatura || '')} · ${escapar(titulo)}</span>
@@ -154,7 +154,7 @@ async function imagenComoDato(src) {
   return _img64[src];
 }
 async function incrustarImagenes(html) {
-  for (const src of ['logo-colegio.jpg', 'icon-192.png']) {
+  for (const src of ['icon-192.png']) {
     if (!html.includes(`src="${src}"`)) continue;
     try { html = html.split(`src="${src}"`).join(`src="${await imagenComoDato(src)}"`); } catch (e) { /* queda la URL */ }
   }
@@ -389,10 +389,11 @@ function renderInformes() {
   const est = ordenar(activos());
   const perOpts = periodos.map(x => `<option value="${x.periodo}" ${x.periodo === periodo ? 'selected' : ''}>${escapar(x.nombre)}</option>`).join('');
   p.innerHTML = `
+    <div class="card" id="infAlertas"><h3 class="inf-t">Alertas del curso</h3><p class="muted">Cargando…</p></div>
     <div class="card">
       <h3 class="inf-t">Para padres · un estudiante</h3>
       <div class="row"><select id="infEst" aria-label="Estudiante" style="flex:1;min-width:200px"><option value="">— Elige un estudiante —</option>${est.map(e => `<option value="${e.id}">${escapar(e.nombre)}</option>`).join('')}</select>
-        <select id="infPer" aria-label="Periodo">${perOpts}</select></div>
+        <select id="infPer" aria-label="Periodo" onchange="pintarAlertas()">${perOpts}</select></div>
       <textarea id="infObs" rows="2" style="width:100%;margin-top:8px" placeholder="Observaciones del docente (opcional)"></textarea>
       <div class="inf-btns">
         <button class="btn" onclick="infIndividual('periodo')">📄 Informe del periodo</button>
@@ -442,8 +443,35 @@ function renderInformes() {
       </div>
     </div>
     <div class="msg" id="msgInf"></div>`;
+  pintarAlertas();
 }
 function periodoInf() { return document.getElementById('infPer').value; }
+
+/* ── Alertas tempranas: lo que conviene atender antes de que sea tarde ── */
+async function pintarAlertas() {
+  const caja = document.getElementById('infAlertas');
+  if (!caja) return;
+  let d;
+  try { d = await datosGrupo(gid, true); } catch (e) { caja.innerHTML = '<h3 class="inf-t">Alertas del curso</h3><p class="muted">No se pudieron cargar.</p>'; return; }
+  const per = document.getElementById('infPer') ? periodoInf() : periodo;
+  const k = Math.max(0, idxPeriodo(d, per));
+  const lista = [];
+  activosDe(d).forEach(e => {
+    const p = e.periodos[k], np = notaPeriodo(p), motivos = [];
+    if (np !== null && np < 3) motivos.push(`nota de ${escapar(d.periodos[k].nombre)} ${d1(np)}`);
+    const ne = p.categorias.reduce((a, c) => a + c.actividades.filter(x => x.nota === 'NE').length, 0);
+    if (ne >= 2) motivos.push(`${ne} actividades sin entregar`);
+    const t = e.asistencia.anio;
+    if (t.inasistencias >= 3) motivos.push(`${t.inasistencias} inasistencias en el año`);
+    if (t.evasiones >= 1) motivos.push(`${t.evasiones} evasi${t.evasiones !== 1 ? 'ones' : 'ón'}`);
+    if (e.acumulado !== null && e.acumulado < 3) motivos.push(`acumulado ${d1(e.acumulado)}`);
+    if (motivos.length) lista.push({ e, motivos });
+  });
+  caja.innerHTML = '<h3 class="inf-t">Alertas del curso</h3>' + (lista.length
+    ? `<p class="muted" style="margin:0 0 6px">${lista.length} estudiante${lista.length !== 1 ? 's' : ''} para atender (periodo: ${escapar(d.periodos[k].nombre)}).</p>` +
+      lista.map(x => `<div class="fila-e"><span class="nom">${escapar(x.e.nombre)}</span><span class="muted" style="text-align:right">${x.motivos.join(' · ')}</span></div>`).join('')
+    : '<p class="muted" style="margin:0">Ningún estudiante con alertas: sin notas bajas, sin 3 o más inasistencias, sin evasiones y sin varias actividades sin entregar.</p>');
+}
 async function conDatos(fn) {
   msgInf('Preparando…');
   try { const d = await datosGrupo(gid, true); msgInf(''); return await fn(d); }
@@ -581,7 +609,11 @@ function csvTodos() {
   descargar(`${t.tipo === 'nivelar' ? 'para_nivelar' : 'deben_sustentar'}_${hoy()}.csv`, 'Curso,Código,Estudiante,Nota\n' + t.filas.map(f => [f.g, f.e.codigo, f.e.nombre, d1(f.nota)].map(csvCampo).join(',')).join('\n'));
 }
 
-/* ═══ DATOS PARA LOS INFORMES (módulo Cursos) ═══ */
+/* ═══ DATOS DEL COLEGIO Y DEL DOCENTE (módulo Cursos) ═══ */
+let cfgLogo = '';
+function pintarLogoPrev() {
+  document.getElementById('cfgLogoPrev').innerHTML = cfgLogo ? `<img src="${cfgLogo}" alt="Logo del colegio">` : '<span class="muted">Sin logo</span>';
+}
 async function abrirConfigInformes() {
   try { const r = await post({ action: 'getConfig' }); if (!r.error) infCfg = r; } catch (e) {}
   const c = infCfg || {};
@@ -589,15 +621,43 @@ async function abrirConfigInformes() {
   document.getElementById('cfgDocente').value = c.docente || '';
   document.getElementById('cfgArea').value = c.area || '';
   document.getElementById('cfgCiudad').value = c.ciudad || '';
-  document.getElementById('cfgLogo').checked = c.logoColegio !== 'no';
+  cfgLogo = c.logo || '';
+  pintarLogoPrev();
+  document.getElementById('avisoCfg').innerHTML = c.propuesta
+    ? '<div class="aviso">Propuesta tomada del año anterior: revísala y toca «Guardar datos» para dejarla en este año.</div>' : '';
 }
+// Reduce la imagen a máximo 400 × 160 px en JPEG para que quepa en una celda (≤ 45.000 caracteres).
+function cargarLogoColegio(input) {
+  const f = input.files && input.files[0];
+  const m = document.getElementById('msgCfg');
+  if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    let esc = Math.min(1, 400 / img.width, 160 / img.height), dato = '';
+    for (let intento = 0; intento < 6; intento++) {
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.width * esc)); cv.height = Math.max(1, Math.round(img.height * esc));
+      const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      dato = cv.toDataURL('image/jpeg', 0.85 - intento * 0.1);
+      if (dato.length <= 45000) break;
+      esc *= 0.8;
+    }
+    URL.revokeObjectURL(img.src);
+    if (dato.length > 45000) { m.textContent = 'La imagen es demasiado grande; prueba con otra más sencilla'; m.className = 'msg err'; return; }
+    cfgLogo = dato; pintarLogoPrev();
+    m.textContent = 'Logo listo. Toca «Guardar datos» para guardarlo en este año.'; m.className = 'msg';
+  };
+  img.onerror = () => { m.textContent = 'No se pudo leer la imagen'; m.className = 'msg err'; };
+  img.src = URL.createObjectURL(f);
+  input.value = '';
+}
+function quitarLogoColegio() { cfgLogo = ''; pintarLogoPrev(); }
 async function guardarConfigInformes() {
   const config = {
     institucion: document.getElementById('cfgInstitucion').value, docente: document.getElementById('cfgDocente').value,
-    area: document.getElementById('cfgArea').value, ciudad: document.getElementById('cfgCiudad').value,
-    logoColegio: document.getElementById('cfgLogo').checked ? 'si' : 'no'
+    area: document.getElementById('cfgArea').value, ciudad: document.getElementById('cfgCiudad').value, logo: cfgLogo
   };
   const m = document.getElementById('msgCfg');
-  try { const r = await escribir({ action: 'saveConfig', config }); infCfg = r.config; m.textContent = 'Datos guardados'; m.className = 'msg'; }
-  catch (e) { m.textContent = 'No se guardaron los datos'; m.className = 'msg err'; }
+  try { const r = await escribir({ action: 'saveConfig', config }); infCfg = r.config; infDatos = {}; m.textContent = 'Datos guardados para este año'; m.className = 'msg'; document.getElementById('avisoCfg').innerHTML = ''; }
+  catch (e) { m.textContent = e.message === 'logo_invalido' ? 'El logo no es válido o es muy grande' : 'No se guardaron los datos'; m.className = 'msg err'; }
 }

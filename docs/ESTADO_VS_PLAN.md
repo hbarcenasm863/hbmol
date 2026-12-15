@@ -61,28 +61,29 @@ Revisión del 15 de diciembre de 2026, comparando este repositorio con `gestionq
 
 | Función de GestiónQM | En HBMol |
 |---|---|
-| Asistencia diaria, «todos presentes», tabla histórica | ✅ |
-| «Todos ausentes», guardar en cola sin conexión e indicador «Todo guardado» | ❌ Falta |
-| Consolidado de asistencia por rango o periodo (copiar, imprimir, CSV) y exportar asistencia | ❌ Falta |
-| Notas por actividades y pesos | ✅ Con categorías y porcentajes (otro modelo, más flexible) |
-| NE («no entregó») distinto de 0 | ❌ Falta |
-| Nivelación por periodo y acumulado con el Art. 28.5 y la sustentación del Art. 28.15 | ❌ Falta |
-| Periodo activo y bloqueo de periodo (🔒) para no editar notas cerradas | ❌ Falta |
-| PDF de notas, exportar a la sistematizadora, exportar notas, backup CSV, importar | ❌ Falta |
-| Informes: individual con análisis, de grupo, final de año, sustentación, citaciones, comparativas, reprobados, lista para nivelar, acta de firmas, boletines PDF | ❌ Faltan todos |
-| Stickers para el cuaderno con QR | ❌ Falta (los códigos ya existen) |
-| Fechas de los periodos | ✅ Más completo: de 1 a 6 periodos |
-| Gestión de cursos | ✅ Más completo: varias asignaturas por curso |
-| Cambio de curso | ✅ Más completo: revisión nota por nota |
-| Portal de consulta por código | ✅ Más seguro: códigos no adivinables, límite de intentos, nombre abreviado |
-| Bloqueo automático y aviso de nueva versión | ❌ Falta |
-| Acceso rápido por curso en el inicio | ❌ Falta |
+| Asistencia diaria, todos presentes o ausentes, tabla histórica | ✅ |
+| Guardar sin conexión e indicador de guardado | ✅ Cola sin conexión para asistencia y notas |
+| Consolidado de asistencia y exportación | ✅ Por periodo o año, en documento y CSV |
+| Notas por actividades y pesos | ✅ Con categorías y porcentajes |
+| NE («no entregó») | ✅ Cuenta como 0 |
+| Nivelación, acumulado con el Art. 28.5 y sustentación del Art. 28.15 | ✅ Misma regla en app, portal e informes |
+| Bloqueo de periodo (🔒) | ✅ Cerrar o abrir pide la contraseña |
+| Sistematizadora, exportar notas, copia de seguridad | ✅ Sistematizadora con un decimal truncado |
+| Informes: individual, grupo, final de año, sustentación, citaciones, lista para nivelar, acta de firmas, boletines PDF | ✅ |
+| Comparativas entre cursos con gráficas | ❌ Falta (hay listas de todos los cursos) |
+| Importar notas desde un archivo JSON | ❌ No se trajo; se puede pegar desde Excel |
+| Stickers con QR | ✅ |
+| Fechas de los periodos | ✅ De 1 a 6 periodos |
+| Gestión de cursos | ✅ Varias asignaturas por curso |
+| Cambio de curso | ✅ Revisión nota por nota |
+| Portal de consulta por código | ✅ Más seguro, con asistencia |
+| Bloqueo automático y aviso de nueva versión | ✅ |
 
 ## Mejoras adicionales posibles
 
-1. **Copiar la estructura de notas** (categorías y actividades) de un curso a otro o de un periodo al siguiente, para no rehacerla en cada grupo.
-2. **Pegar una columna de notas desde Excel** en una actividad.
-3. **Alertas tempranas en el inicio**: estudiantes con 3 o más inasistencias, con una nota del periodo menor a 3.0 o con actividades sin entregar.
+1. ~~Copiar la estructura de notas~~ ✅ hecho («Copiar esta estructura a…» en Categorías).
+2. ~~Pegar una columna de notas desde Excel~~ ✅ hecho (columna o bloque).
+3. ~~Alertas tempranas~~ ✅ hecho (Informes → Alertas del curso).
 4. **Días de clase por grupo**: avisar si un día de clase quedó sin asistencia.
 5. **Historial de cambios de cada nota** (quién, cuándo y el valor anterior), visible para el docente.
 6. **Observación del docente por estudiante y periodo**, que se vea en el informe y, si se decide, en el portal.
