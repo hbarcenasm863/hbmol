@@ -23,7 +23,7 @@
 const ZONA = 'America/Bogota';
 const PREFIJO_LIBRO = 'LIBRO_';
 const PREFIJO_ESQUEMA = 'ESQUEMA_';
-const VERSION_ESQUEMA = '2';   // súbelo si cambian las hojas o sus encabezados
+const VERSION_ESQUEMA = '3';   // súbelo si cambian las hojas o sus encabezados
 
 const HOJAS = {
   Grupos:       ['ID', 'Curso', 'Asignatura', 'Color', 'Activo'],
@@ -32,9 +32,12 @@ const HOJAS = {
   Notas:        ['Curso', 'Periodo', 'EstudianteID', 'Actividad', 'Valor'],
   Categorias:   ['Curso', 'Periodo', 'Nombre', 'Peso'],
   Actividades:  ['Curso', 'Periodo', 'Categoria', 'Actividad'],
+  Periodos:     ['Periodo', 'Nombre', 'Desde', 'Hasta'],                 // del año: cantidad y fechas
+  Matriculas:   ['EstudianteID', 'CursoAnterior', 'CursoNuevo', 'Fecha', 'Detalle'],  // cambios de curso
   Log:          ['Fecha', 'Acción', 'Curso', 'Detalle']
 };
-const ESTADOS_ASISTENCIA = ['P', 'A', 'E', 'J'];  // presente, ausente, excusa, justificada
+// Los mismos de GestiónQM: presente, ausente, retardo (tardanza), justificada, evasión
+const ESTADOS_ASISTENCIA = ['P', 'A', 'T', 'J', 'E'];
 
 // ═══ LIBRO DEL AÑO ═══════════════════════════════════════════
 
@@ -195,6 +198,14 @@ function saveGrupos(lista) {
     if (ids[id]) return { error: 'grupo_repetido' };
     ids[id] = true;
     filas.push([id, curso, asignatura, limpiarTexto_(g.color), g.activo !== false]);
+  }
+  // Un curso con dos o más asignaturas: cada grupo debe decir cuál es, para diferenciarlos.
+  const porCurso = {};
+  filas.forEach(function (f) { (porCurso[f[1].toLowerCase()] = porCurso[f[1].toLowerCase()] || []).push(f); });
+  for (const c in porCurso) {
+    if (porCurso[c].length > 1 && porCurso[c].some(function (f) { return !f[2]; })) {
+      return { error: 'asignatura_requerida', curso: porCurso[c][0][1] };
+    }
   }
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -514,6 +525,206 @@ function saveGrade(grupo, periodo, estudianteId, actividad, valor) {
   } finally { lock.releaseLock(); }
 }
 
+// ═══ PERIODOS DEL AÑO ════════════════════════════════════════
+// Cada año el docente propone cuántos periodos tiene y sus fechas. Si el libro
+// del año aún no los tiene, se proponen los del año anterior corridos un año
+// (o tres periodos sin fechas). La propuesta no se guarda hasta confirmarla.
+const ISO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_PERIODOS = 6;
+
+function leerPeriodos_(ss) {
+  const sh = ss.getSheetByName('Periodos');
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues()
+    .filter(function (f) { return f[0] !== '' && f[0] != null; })
+    .map(function (f) {
+      return { periodo: String(f[0]), nombre: String(f[1] || ('Periodo ' + f[0])), desde: fechaTexto_(f[2]), hasta: fechaTexto_(f[3]) };
+    })
+    .sort(function (a, b) { return Number(a.periodo) - Number(b.periodo); });
+}
+
+function correrUnAnio_(iso) {
+  if (!ISO_FECHA.test(iso)) return '';
+  const a = Number(iso.slice(0, 4)) + 1;
+  let md = iso.slice(5);
+  if (md === '02-29') md = '02-28';
+  return a + '-' + md;
+}
+
+function getPeriodos() {
+  const actuales = leerPeriodos_(libro_());
+  if (actuales.length) return { periodos: actuales, propuesta: false };
+  const anterior = String(Number(anioActual_()) - 1);
+  const idAnterior = PropertiesService.getScriptProperties().getProperty(PREFIJO_LIBRO + anterior);
+  if (idAnterior) {
+    const previos = leerPeriodos_(SpreadsheetApp.openById(idAnterior));
+    if (previos.length) {
+      return {
+        propuesta: true, desdeAnio: anterior,
+        periodos: previos.map(function (p) { return { periodo: p.periodo, nombre: p.nombre, desde: correrUnAnio_(p.desde), hasta: correrUnAnio_(p.hasta) }; })
+      };
+    }
+  }
+  return { propuesta: true, periodos: ['1', '2', '3'].map(function (n) { return { periodo: n, nombre: 'Periodo ' + n, desde: '', hasta: '' }; }) };
+}
+
+// Guarda los periodos del año: entre 1 y 6, con fechas, sin cruzarse y en orden.
+// No deja quitar un periodo que ya tenga notas.
+function savePeriodos(lista) {
+  if (!Array.isArray(lista) || !lista.length || lista.length > MAX_PERIODOS) return { error: 'periodos_cantidad' };
+  const filas = [];
+  for (let i = 0; i < lista.length; i++) {
+    const p = lista[i] || {};
+    const desde = String(p.desde || ''), hasta = String(p.hasta || '');
+    if (!ISO_FECHA.test(desde) || !ISO_FECHA.test(hasta)) return { error: 'periodo_sin_fechas', periodo: i + 1 };
+    if (desde > hasta) return { error: 'periodo_fechas_invertidas', periodo: i + 1 };
+    if (i > 0 && desde <= filas[i - 1][3]) return { error: 'periodos_cruzados', periodo: i + 1 };
+    filas.push([String(i + 1), limpiarTexto_(p.nombre) || ('Periodo ' + (i + 1)), desde, hasta]);
+  }
+  const conNotas = {};
+  filas_('Notas').forEach(function (f) { if (Number(f[1]) > filas.length) conNotas[String(f[1])] = true; });
+  if (Object.keys(conNotas).length) return { error: 'periodo_con_notas', periodos: Object.keys(conNotas).sort() };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = libro_().getSheetByName('Periodos');
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).clearContent();
+    sh.getRange(2, 1, filas.length, 4).setNumberFormat('@');   // fechas como texto yyyy-MM-dd
+    sh.getRange(2, 1, filas.length, 4).setValues(filas);
+    registrar_('periodos_guardados', '', filas.length + ' periodos');
+    return { ok: true, periodos: leerPeriodos_(libro_()) };
+  } finally { lock.releaseLock(); }
+}
+
+// ═══ CAMBIO DE CURSO ═════════════════════════════════════════
+// El docente revisa nota por nota qué pasa al curso nuevo (a qué actividad del
+// mismo periodo) y qué se queda en el curso anterior. La asistencia se queda
+// siempre en el curso donde se tomó. Cada cambio queda en la hoja Matriculas.
+
+function claveAsignatura_(a) { return claveNombre_(a || ''); }
+
+function filaEstudiante_(id) {
+  const datos = libro_().getSheetByName('Estudiantes').getDataRange().getValues();
+  for (let i = 1; i < datos.length; i++) if (same_(datos[i][0], id)) return { i: i, f: datos[i] };
+  return null;
+}
+
+// Empareja cada grupo del curso de origen con el grupo de la misma asignatura en
+// el curso de destino. Si cada curso tiene un solo grupo, se emparejan entre sí.
+function emparejarGrupos_(origen, destino) {
+  return origen.map(function (g) {
+    let d = destino.find(function (x) { return claveAsignatura_(x.asignatura) === claveAsignatura_(g.asignatura); }) || null;
+    if (!d && origen.length === 1 && destino.length === 1) d = destino[0];
+    return { origen: g, destino: d };
+  });
+}
+
+function nombreGrupo_(g) { return g.asignatura ? g.curso + ' · ' + g.asignatura : g.curso; }
+
+function previewTransfer(estudianteId, cursoDestino) {
+  const est = filaEstudiante_(estudianteId);
+  if (!est) return { error: 'no_encontrado' };
+  const cursoOrigen = String(est.f[1]);
+  cursoDestino = limpiarTexto_(cursoDestino);
+  if (!cursoDestino) return { error: 'curso_vacio' };
+  if (same_(cursoOrigen, cursoDestino)) return { error: 'mismo_curso' };
+  const grupos = getGrupos();
+  const gOrigen = grupos.filter(function (g) { return same_(g.curso, cursoOrigen); });
+  const gDestino = grupos.filter(function (g) { return same_(g.curso, cursoDestino) && g.activo; });
+  if (!gDestino.length) return { error: 'curso_destino_sin_grupos' };
+
+  const notas = filas_('Notas');
+  const actividades = filas_('Actividades');
+  const pares = emparejarGrupos_(gOrigen, gDestino);
+  const asignaturas = pares.map(function (par) {
+    const go = par.origen, gd = par.destino;
+    const catDe = {};
+    actividades.forEach(function (f) { if (same_(f[0], go.id)) catDe[f[1] + '|' + f[3]] = String(f[2]); });
+    const propias = notas
+      .filter(function (f) { return same_(f[0], go.id) && same_(f[2], estudianteId); })
+      .map(function (f) { return { periodo: String(f[1]), actividad: String(f[3]), categoria: catDe[f[1] + '|' + f[3]] || '', valor: Number(f[4]) }; })
+      .sort(function (a, b) { return Number(a.periodo) - Number(b.periodo) || a.actividad.localeCompare(b.actividad); });
+    const destinoPorPeriodo = {};
+    if (gd) {
+      const valorDestino = {};
+      notas.forEach(function (f) { if (same_(f[0], gd.id) && same_(f[2], estudianteId)) valorDestino[f[1] + '|' + f[3]] = Number(f[4]); });
+      actividades.filter(function (f) { return same_(f[0], gd.id); }).forEach(function (f) {
+        const k = String(f[1]);
+        (destinoPorPeriodo[k] = destinoPorPeriodo[k] || []).push({
+          actividad: String(f[3]), categoria: String(f[2]),
+          valorActual: (f[1] + '|' + f[3]) in valorDestino ? valorDestino[f[1] + '|' + f[3]] : null
+        });
+      });
+    }
+    return {
+      grupoOrigen: { id: go.id, nombre: nombreGrupo_(go), asignatura: go.asignatura },
+      grupoDestino: gd ? { id: gd.id, nombre: nombreGrupo_(gd), asignatura: gd.asignatura } : null,
+      notas: propias, destino: destinoPorPeriodo
+    };
+  });
+  return {
+    estudiante: { id: String(est.f[0]), nombre: String(est.f[2]), curso: cursoOrigen },
+    cursoDestino: cursoDestino, asignaturas: asignaturas
+  };
+}
+
+// movimientos: [{ grupoOrigen, periodo, actividad, grupoDestino, actividadDestino }]
+// Las notas que no aparecen en movimientos se quedan en el curso anterior.
+function transferStudent(estudianteId, cursoDestino, fecha, movimientos) {
+  if (!ISO_FECHA.test(String(fecha || ''))) return { error: 'fecha_invalida' };
+  if (!Array.isArray(movimientos)) movimientos = [];
+  const previa = previewTransfer(estudianteId, cursoDestino);
+  if (previa.error) return previa;
+  cursoDestino = previa.cursoDestino;
+  const parDe = {};
+  previa.asignaturas.forEach(function (a) { parDe[a.grupoOrigen.id] = a; });
+
+  const destinosUsados = {};
+  for (let k = 0; k < movimientos.length; k++) {
+    const m = movimientos[k] || {};
+    const a = parDe[String(m.grupoOrigen)];
+    if (!a || !a.grupoDestino || !same_(a.grupoDestino.id, m.grupoDestino)) return { error: 'movimiento_invalido', indice: k };
+    if (!a.notas.some(function (n) { return same_(n.periodo, m.periodo) && same_(n.actividad, m.actividad); })) return { error: 'nota_no_existe', indice: k };
+    if (!existeActividad_(m.grupoDestino, m.periodo, m.actividadDestino)) return { error: 'actividad_no_existe', indice: k };
+    const clave = m.grupoDestino + '|' + m.periodo + '|' + String(m.actividadDestino).toLowerCase();
+    if (destinosUsados[clave]) return { error: 'destino_repetido', indice: k };
+    destinosUsados[clave] = true;
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const hn = libro_().getSheetByName('Notas');
+    const datos = hn.getDataRange().getValues();
+    const borrar = [];
+    movimientos.forEach(function (m) {
+      let valor = null;
+      for (let i = 1; i < datos.length; i++) {
+        if (same_(datos[i][0], m.grupoOrigen) && same_(datos[i][1], m.periodo) &&
+            same_(datos[i][2], estudianteId) && same_(datos[i][3], m.actividad)) { valor = datos[i][4]; borrar.push(i); break; }
+      }
+      let escrita = false;
+      for (let i = 1; i < datos.length; i++) {
+        if (same_(datos[i][0], m.grupoDestino) && same_(datos[i][1], m.periodo) &&
+            same_(datos[i][2], estudianteId) && same_(datos[i][3], m.actividadDestino)) {
+          hn.getRange(i + 1, 5).setValue(valor); datos[i][4] = valor; escrita = true; break;
+        }
+      }
+      if (!escrita) hn.appendRow([m.grupoDestino, String(m.periodo), estudianteId, m.actividadDestino, valor]);
+    });
+    borrar.sort(function (a, b) { return b - a; }).forEach(function (i) { hn.deleteRow(i + 1); });
+
+    const est = filaEstudiante_(estudianteId);
+    libro_().getSheetByName('Estudiantes').getRange(est.i + 1, 2).setValue(cursoDestino);
+    const total = previa.asignaturas.reduce(function (s, a) { return s + a.notas.length; }, 0);
+    const detalle = 'notas que pasan: ' + movimientos.length + ' · se quedan: ' + (total - movimientos.length);
+    libro_().getSheetByName('Matriculas').appendRow([estudianteId, previa.estudiante.curso, cursoDestino, fecha, detalle]);
+    registrar_('cambio_curso', previa.estudiante.curso + ' → ' + cursoDestino, previa.estudiante.nombre + ' · ' + detalle);
+    return { ok: true, movidas: movimientos.length, quedan: total - movimientos.length };
+  } finally { lock.releaseLock(); }
+}
+
 // ═══ ROUTER ══════════════════════════════════════════════════
 
 // Lecturas y escrituras van por POST: la contraseña viaja en el cuerpo, no en la URL.
@@ -543,6 +754,10 @@ function doPost(e) {
       case 'getCategorias':    return responder_(getCategorias(body.grupo, body.periodo));
       case 'saveCategorias':   return responder_(saveCategorias(body.grupo, body.periodo, body.categorias));
       case 'getGrades':        return responder_(getGrades(body.grupo, body.periodo));
+      case 'getPeriodos':      return responder_(getPeriodos());
+      case 'savePeriodos':     return responder_(savePeriodos(body.periodos));
+      case 'previewTransfer':  return responder_(previewTransfer(body.estudianteId, body.cursoDestino));
+      case 'transferStudent':  return responder_(transferStudent(body.estudianteId, body.cursoDestino, body.fecha, body.movimientos));
       case 'saveGrade':        return responder_(saveGrade(body.grupo, body.periodo, body.estudianteId, body.actividad, body.valor));
       default:                 return responder_({ error: 'accion_desconocida' });
     }

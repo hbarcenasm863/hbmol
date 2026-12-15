@@ -1,0 +1,33 @@
+# Historial de cambios
+
+Constancia de cada sesión de trabajo (numeral 3.9 de la Directiva 002 de 2026). La más reciente va primero.
+
+## 2026-12-15 · Claude Code (sesión en la nube), segunda parte
+
+**Qué se hizo** (pedido del docente: periodos al crear cursos, dos asignaturas por curso y revisión de notas al cambiar de curso)
+- **Periodos del año** (hoja `Periodos`): en el módulo Cursos se eligen de 1 a 6 periodos con nombre y fechas. Si el año aún no los tiene, se proponen los del año anterior corridos un año, o tres sin fechas. No se puede quitar un periodo que ya tenga notas. Notas muestra los periodos guardados.
+- **Dos asignaturas en un curso**: botón «+ Otra asignatura» por fila; si un curso tiene más de una fila, cada una debe decir su asignatura.
+- **Cambio de curso** (botón en Estudiantes): ventana que muestra, por asignatura y periodo, cada nota del estudiante y deja elegir si **pasa** a una actividad del curso nuevo o **se queda** en el anterior. Muestra las actividades del curso nuevo para validar cuáles reciben nota y cuáles quedan vacías, y no deja mandar dos notas a la misma actividad. La asistencia se queda donde se tomó y el cambio queda en la hoja `Matriculas` con su fecha.
+
+**Datos usados:** solo datos inventados (simulador del backend y una prueba de la app completa en el navegador con ese simulador).
+
+**Pendiente de revisión del docente**
+- Probar la ventana de cambio de curso con datos de prueba antes de usarla con estudiantes reales.
+- Pegar `backend/Code.gs` en Apps Script y publicar una nueva versión (agrega las hojas `Periodos` y `Matriculas`).
+
+## 2026-12-15 · Claude Code (sesión en la nube)
+
+**Qué se hizo**
+- Revisión del repositorio frente a `gestionqm/hbmol/PLAN_2027.md` y a la app actual. El resultado está en `docs/ESTADO_VS_PLAN.md`.
+- Estados de asistencia iguales a GestiónQM: P, A, **T (retardo)**, J y **E (evasión)**. Antes la E significaba "excusa" y no había retardo. Se cambió en el backend, en la interfaz y en las pruebas.
+- Se agregan las reglas de trabajo con IA (`CLAUDE.md`) y este historial.
+
+**Datos usados:** solo datos inventados del simulador de pruebas.
+
+**Pendiente de revisión del docente**
+- Aprobar el pull request.
+- Después de fusionar, pegar `backend/Code.gs` en Apps Script y publicar una nueva versión, para que el servidor acepte T y E.
+
+## 2026-12-14 · Sesión anterior (registrada después)
+
+- Base del repositorio: backend unificado en Apps Script con un libro por año, PWA con asistencia, notas y estudiantes, códigos aleatorios de 6 caracteres, carga de listas por lote, límite de intentos de contraseña, categorías con porcentaje por periodo y publicación en GitHub Pages. El detalle está en el historial de git.

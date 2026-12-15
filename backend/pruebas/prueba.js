@@ -71,6 +71,11 @@ const hojaAt = libros[libroId].hojas['Asistencia'];
 hojaAt.datos[hojaAt.datos.length-1][1] = run('new Date(2027, 1, 10)');   // Date del mismo entorno, como en Sheets
 const atFecha = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendance',grupo:'1004',fecha:'2027-02-10',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('asistencia encuentra fecha guardada como Date', atFecha.length === 1, atFecha);
+// Retardo (T) y evasión (E), como en GestiónQM
+for (const st of ['T', 'E', 'J']) {
+  const r = resp(run(`doPost({postData:{contents:JSON.stringify({action:'markAttendance',grupo:'1004',fecha:'2027-02-11',estudianteId:'${idAna}',estado:'${st}',pwd:'clave-prueba'})}}).getContent()`));
+  afirmar('estado ' + st + ' se acepta', r.ok === true, r);
+}
 const atCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getAttendanceCurso',grupo:'1004',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('asistencia del curso devuelve fecha como texto', atCurso.length >= 1 && atCurso[0].fecha === '2027-02-10', atCurso);
 const notasCurso = resp(run(`doPost({postData:{contents:JSON.stringify({action:'getGrades',grupo:'1004',periodo:'1',pwd:'clave-prueba'})}}).getContent()`));
@@ -134,7 +139,80 @@ const notaSinActividad = run(`saveGrade('1004', '1', '${idAna}', 'Práctica 1', 
 afirmar('la actividad de Física no sirve en Química', notaSinActividad.error === 'actividad_no_existe', notaSinActividad);
 const verif = resp(run(`doPost({postData:{contents:JSON.stringify({action:'verificar',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('verificar responde ok con la clave correcta', verif.ok === true, verif);
-afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '2');
+afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '3');
+
+
+// ── Grupos: un curso con dos asignaturas debe nombrarlas ──
+const sinAsignatura = run(`saveGrupos([{id:'1004', curso:'1004', asignatura:'Química'}, {curso:'1004', asignatura:''}])`);
+afirmar('curso con dos grupos y uno sin asignatura se rechaza', sinAsignatura.error === 'asignatura_requerida' && sinAsignatura.curso === '1004', sinAsignatura);
+
+// ── Periodos del año ──
+const propuesta = run(`getPeriodos()`);
+afirmar('sin periodos guardados se proponen 3 sin fechas', propuesta.propuesta === true && propuesta.periodos.length === 3 && propuesta.periodos[0].desde === '', propuesta);
+const pCruzados = run(`savePeriodos([{nombre:'P1', desde:'2027-01-25', hasta:'2027-04-30'}, {nombre:'P2', desde:'2027-04-15', hasta:'2027-08-01'}])`);
+afirmar('periodos que se cruzan se rechazan', pCruzados.error === 'periodos_cruzados' && pCruzados.periodo === 2, pCruzados);
+const pInvertido = run(`savePeriodos([{nombre:'P1', desde:'2027-05-01', hasta:'2027-04-01'}])`);
+afirmar('periodo con fechas invertidas se rechaza', pInvertido.error === 'periodo_fechas_invertidas', pInvertido);
+const pSinFecha = run(`savePeriodos([{nombre:'P1', desde:'', hasta:'2027-04-01'}])`);
+afirmar('periodo sin fecha se rechaza', pSinFecha.error === 'periodo_sin_fechas', pSinFecha);
+const pCuatro = run(`savePeriodos([
+  {nombre:'Primer periodo', desde:'2027-01-25', hasta:'2027-04-09'},
+  {nombre:'', desde:'2027-04-19', hasta:'2027-06-18'},
+  {nombre:'Tercer periodo', desde:'2027-07-06', hasta:'2027-09-10'},
+  {nombre:'Cuarto periodo', desde:'2027-09-13', hasta:'2027-11-26'}])`);
+afirmar('se guardan 4 periodos con sus fechas', pCuatro.ok === true && pCuatro.periodos.length === 4 && pCuatro.periodos[1].nombre === 'Periodo 2', pCuatro);
+const leidos = run(`getPeriodos()`);
+afirmar('getPeriodos devuelve los guardados, ya no la propuesta', leidos.propuesta === false && leidos.periodos[3].hasta === '2027-11-26', leidos);
+run(`saveCategorias('1004', '4', [{nombre:'Final', peso:100, actividades:['Examen P4']}])`);
+run(`saveGrade('1004', '4', '${idAna}', 'Examen P4', 4.2)`);
+const pQuitar = run(`savePeriodos([{nombre:'P1', desde:'2027-01-25', hasta:'2027-06-18'}, {nombre:'P2', desde:'2027-07-06', hasta:'2027-11-26'}])`);
+afirmar('no deja quitar un periodo que ya tiene notas', pQuitar.error === 'periodo_con_notas' && pQuitar.periodos.join() === '4', pQuitar);
+props['LIBRO_2026'] = 'libro-2026';
+libros['libro-2026'] = { hojas: { Periodos: libros[libroId].hojas['Periodos'] } };
+const hojaPer = libros[libroId].hojas['Periodos'];
+const guardaPer = hojaPer.datos.slice();
+hojaPer.datos.length = 1;   // el libro 2027 se queda sin periodos (la hoja de 2026 es otra copia)
+libros['libro-2026'].hojas.Periodos = { getLastRow: () => 3, getRange: () => ({ getValues: () => [['1', 'P1', '2026-01-26', '2026-04-10'], ['2', 'P2', '2026-04-20', '2026-11-27']] }) };
+const desdeAnterior = run(`getPeriodos()`);
+afirmar('sin periodos, se proponen los del año anterior corridos un año', desdeAnterior.propuesta === true && desdeAnterior.desdeAnio === '2026' && desdeAnterior.periodos[1].hasta === '2027-11-27', desdeAnterior);
+hojaPer.datos.length = 0; guardaPer.forEach(f => hojaPer.datos.push(f));
+delete props['LIBRO_2026'];
+
+// ── Cambio de curso con revisión de notas ──
+run(`saveGrupos([
+  {id:'1004', curso:'1004', asignatura:'Química', color:'#1a6b5a', activo:true},
+  {id:'${idFisica}', curso:'1004', asignatura:'Física', color:'#c8960c', activo:true},
+  {id:'g1005q', curso:'1005', asignatura:'química', color:'#1a3d6b', activo:true}])`);
+run(`saveCategorias('g1005q', '1', [{nombre:'Talleres', peso:50, actividades:['Taller 1', 'Taller 3']}, {nombre:'Examen', peso:50, actividades:['Examen final']}])`);
+run(`saveGrade('1004', '1', '${idAna}', 'Taller 1', 3.8)`);
+const pv = run(`previewTransfer('${idAna}', '1005')`);
+const pvQ = pv.asignaturas && pv.asignaturas.find(a => a.grupoOrigen.id === '1004');
+const pvF = pv.asignaturas && pv.asignaturas.find(a => a.grupoOrigen.id === idFisica);
+afirmar('la vista previa empareja Química con química del curso nuevo', pvQ && pvQ.grupoDestino && pvQ.grupoDestino.id === 'g1005q', pv);
+afirmar('la vista previa lista las notas del estudiante con su categoría', pvQ.notas.some(n => n.actividad === 'Taller 1' && n.valor === 3.8 && n.categoria === 'Talleres'), pvQ.notas);
+afirmar('la vista previa muestra las actividades del curso nuevo por periodo', (pvQ.destino['1'] || []).map(d => d.actividad).join('|') === 'Taller 1|Taller 3|Examen final', pvQ.destino);
+afirmar('Física no tiene grupo en el curso nuevo', pvF && pvF.grupoDestino === null, pvF);
+afirmar('al mismo curso se rechaza', run(`previewTransfer('${idAna}', '1004')`).error === 'mismo_curso');
+const repetidoDestino = run(`transferStudent('${idAna}', '1005', '2027-05-03', [
+  {grupoOrigen:'1004', periodo:'1', actividad:'Taller 1', grupoDestino:'g1005q', actividadDestino:'Taller 1'},
+  {grupoOrigen:'1004', periodo:'1', actividad:'Examen final', grupoDestino:'g1005q', actividadDestino:'Taller 1'}])`);
+afirmar('dos notas a la misma actividad de destino se rechazan', repetidoDestino.error === 'destino_repetido', repetidoDestino);
+const actMala = run(`transferStudent('${idAna}', '1005', '2027-05-03', [{grupoOrigen:'1004', periodo:'1', actividad:'Taller 1', grupoDestino:'g1005q', actividadDestino:'No existe'}])`);
+afirmar('mover a una actividad que no existe se rechaza', actMala.error === 'actividad_no_existe', actMala);
+afirmar('el estudiante sigue en 1004 tras los rechazos', run(`getStudents('1004')`).some(e => e.id === idAna));
+const tr = run(`transferStudent('${idAna}', '1005', '2027-05-03', [
+  {grupoOrigen:'1004', periodo:'1', actividad:'Taller 1', grupoDestino:'g1005q', actividadDestino:'Taller 1'},
+  {grupoOrigen:'1004', periodo:'1', actividad:'Examen final', grupoDestino:'g1005q', actividadDestino:'Examen final'}])`);
+afirmar('el cambio de curso se guarda', tr.ok === true && tr.movidas === 2, tr);
+afirmar('el estudiante ahora está en 1005', run(`getStudents('1005')`).some(e => e.id === idAna) && !run(`getStudents('1004')`).some(e => e.id === idAna));
+const enDestino = run(`getGrades('g1005q', '1')`).filter(n => n.estudianteId === idAna);
+afirmar('las notas elegidas pasan al curso nuevo', enDestino.length === 2 && enDestino.some(n => n.actividad === 'Taller 1' && n.valor === 3.8), enDestino);
+const quedanOrigen = run(`getGrades('1004', '1')`).filter(n => n.estudianteId === idAna);
+afirmar('las notas que pasaron ya no están en el curso anterior', quedanOrigen.length === 0, quedanOrigen);
+afirmar('las notas no elegidas se quedan (Física y P4)', run(`getGrades('${idFisica}', '1')`).some(n => n.estudianteId === idAna) && run(`getGrades('1004', '4')`).some(n => n.estudianteId === idAna));
+const mat = libros[libroId].hojas['Matriculas'].datos;
+afirmar('el cambio queda en la hoja Matriculas', mat.length === 2 && mat[1][1] === '1004' && mat[1][2] === '1005' && mat[1][3] === '2027-05-03', mat);
+afirmar('la asistencia anterior se queda en su curso', run(`getAttendanceCurso('${idFisica}')`).length === 1);
 
 // Límite de intentos: 10 fallos bloquean; ni la clave correcta entra durante el bloqueo
 const fallidos = [];

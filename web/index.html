@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--navy:#1a2e5a;--navy2:#243870;--cyan:#7dd3fc;--bg:#f4f6fb;--surf:#fff;--bord:#e2e8f2;
-  --txt:#1e293b;--mut:#64748b;--ok:#16a34a;--warn:#c2410c;--err:#b91c1c;--vio:#6d28d9;--side:232px}
+  --txt:#1e293b;--mut:#64748b;--ok:#16a34a;--warn:#c2410c;--err:#b91c1c;--vio:#6d28d9;--eva:#0e7490;--side:232px}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--txt);-webkit-tap-highlight-color:transparent}
 button,input,select,textarea{font:inherit}
@@ -69,7 +69,8 @@ input[type=text],input[type=date],input[type=password],select{min-width:0}
 .marcas button{width:44px;height:40px;border-radius:10px;border:1px solid var(--bord);background:#fff;font-weight:700;cursor:pointer;color:var(--txt)}
 .marcas button.on[data-e=P]{background:var(--ok);color:#fff;border-color:var(--ok)}
 .marcas button.on[data-e=A]{background:var(--err);color:#fff;border-color:var(--err)}
-.marcas button.on[data-e=E]{background:var(--warn);color:#fff;border-color:var(--warn)}
+.marcas button.on[data-e=T]{background:var(--warn);color:#fff;border-color:var(--warn)}
+.marcas button.on[data-e=E]{background:var(--eva);color:#fff;border-color:var(--eva)}
 .marcas button.on[data-e=J]{background:var(--vio);color:#fff;border-color:var(--vio)}
 .tabla-wrap{overflow:auto;max-height:70vh;border:1px solid var(--bord);border-radius:12px;background:#fff}
 table{border-collapse:separate;border-spacing:0;font-size:.9rem}
@@ -78,7 +79,7 @@ th{background:#f8fafc;color:var(--navy);font-weight:600;padding:8px 10px;positio
 th.sticky,td.sticky{position:sticky;left:0;z-index:1;text-align:left;min-width:190px;max-width:260px;padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 th.sticky{z-index:3}
 td.cel{text-align:center;min-width:44px;height:38px;cursor:pointer;user-select:none;font-weight:700}
-td.cel[data-e=P]{color:var(--ok)} td.cel[data-e=A]{color:var(--err)} td.cel[data-e=E]{color:var(--warn)} td.cel[data-e=J]{color:var(--vio)}
+td.cel[data-e=P]{color:var(--ok)} td.cel[data-e=A]{color:var(--err)} td.cel[data-e=T]{color:var(--warn)} td.cel[data-e=E]{color:var(--eva)} td.cel[data-e=J]{color:var(--vio)}
 td.cel:hover{background:#eef6ff}
 td.resumen{text-align:center;font-variant-numeric:tabular-nums;padding:0 10px;white-space:nowrap}
 
@@ -125,6 +126,29 @@ th.act{min-width:110px}
   .seg button{padding:8px 10px}
 }
   .cat-header{background:#eef2ff;color:var(--navy);text-align:center}
+
+/* ── Periodos del año ── */
+.per-fila{display:grid;grid-template-columns:34px minmax(120px,1fr) 150px auto 150px;gap:8px;align-items:center;margin-bottom:6px}
+.per-fila b{color:var(--navy)}
+.aviso{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:10px;padding:8px 12px;font-size:.88rem;margin-bottom:10px}
+@media (max-width:820px){ .per-fila{grid-template-columns:30px 1fr 1fr} .per-fila .sep{display:none} .per-fila input[type=date]{grid-column:span 1} }
+
+/* ── Ventana (cambio de curso) ── */
+.modal-fondo{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:100;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow-y:auto}
+.modal{background:#fff;border-radius:16px;max-width:900px;width:100%;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.modal h3{margin:0 0 4px;color:var(--navy)}
+.tr-asig{border:1px solid var(--bord);border-radius:12px;margin:12px 0;overflow-x:auto}
+.tr-asig > header{background:#f8fafc;padding:10px 12px;font-weight:600;color:var(--navy);display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.tr-tabla{width:100%;border-collapse:collapse;font-size:.88rem}
+.tr-tabla th,.tr-tabla td{position:static;border:0;border-bottom:1px solid var(--bord);padding:7px 10px;text-align:left;white-space:normal;background:#fff}
+.tr-tabla th{background:#fff;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.tr-tabla select{width:100%;min-width:160px}
+.tr-tabla td.v{font-variant-numeric:tabular-nums;font-weight:700;text-align:center}
+.tr-dest{padding:8px 12px;font-size:.84rem;color:var(--mut);background:#fcfcfd}
+.tr-dest .llena{color:var(--ok);font-weight:600}
+.tr-dest .vacia{color:var(--warn)}
+.tr-err{color:var(--err);font-weight:600}
+.tr-resumen{font-weight:600;color:var(--navy)}
   .calc-cell{background:#f8fafc;font-weight:600;text-align:center}
 </style>
 </head>
@@ -180,17 +204,13 @@ th.act{min-width:110px}
         </div>
         <div class="card" id="vistaAsistDia"><div class="lista" id="listaAsistencia"></div></div>
         <div id="vistaAsistTabla" class="hidden"></div>
-        <div class="muted">P presente · A ausente · E excusa · J justificada. En la tabla, toca una celda para cambiar su estado.</div>
+        <div class="muted">P presente · A ausente · T retardo · J justificada · E evasión. En la tabla, toca una celda para cambiar su estado.</div>
       </section>
 
       <!-- NOTAS -->
       <section id="mNotas" class="hidden">
         <div class="card row" style="justify-content:space-between">
-          <div class="seg" id="segPeriodo">
-            <button data-p="1" class="on" onclick="setPeriodo('1')">Periodo 1</button>
-            <button data-p="2" onclick="setPeriodo('2')">Periodo 2</button>
-            <button data-p="3" onclick="setPeriodo('3')">Periodo 3</button>
-          </div>
+          <div class="seg" id="segPeriodo"></div>
           <div class="row">
             <select id="selCat" aria-label="Categoría de la nueva actividad" style="max-width:180px"></select>
             <input type="text" id="nuevaActividad" placeholder="Nueva actividad (ej. Taller 1)" onkeydown="if(event.key==='Enter')agregarActividad()">
@@ -240,7 +260,20 @@ th.act{min-width:110px}
       <section id="mCursos" class="hidden">
         <div class="card">
           <div class="row" style="justify-content:space-between;margin-bottom:6px">
-            <b>Cursos y asignaturas</b><span class="muted">Un curso con dos asignaturas tiene dos grupos: cada uno con su propia asistencia y notas.</span>
+            <b>Periodos del año</b><span class="muted">Cuántos periodos tiene el año y sus fechas. Valen para todos los cursos.</span>
+          </div>
+          <div id="avisoPeriodos"></div>
+          <div class="row" style="margin-bottom:8px">
+            <label class="muted" for="cantPeriodos">Número de periodos</label>
+            <select id="cantPeriodos" onchange="cambiarCantPeriodos(this.value)"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+          </div>
+          <div id="editorPeriodos"></div>
+          <div class="row" style="margin-top:6px"><button class="btn" onclick="guardarPeriodos()">Guardar periodos</button></div>
+          <div class="msg" id="msgPeriodos"></div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px">
+            <b>Cursos y asignaturas</b><span class="muted">Si das dos asignaturas en un mismo curso, agrega una fila por asignatura (botón «+ Otra asignatura»). Cada una tiene su propia asistencia y notas.</span>
           </div>
           <div id="editorCursos"></div>
           <div class="row" style="margin-top:8px">
@@ -261,6 +294,10 @@ th.act{min-width:110px}
     <button data-m="cursos" onclick="irModulo('cursos')"><span class="ico">🏫</span>Cursos</button>
   </nav>
 </section>
+
+<div id="modalTraslado" class="modal-fondo hidden" role="dialog" aria-modal="true" aria-labelledby="trTitulo">
+  <div class="modal" id="trContenido"></div>
+</div>
 
 <script>
 /* ═══ CONFIGURACIÓN ═══ */
@@ -287,6 +324,9 @@ let historial = {fechas: [], mapa: {}};    // tabla histórica: mapa[id][fecha] 
 let notas = {actividades: [], mapa: {}};   // periodo actual: mapa[id][actividad] = valor
 let instalarEvt = null;
 let previaActual = null;
+let periodos = [];                         // del año: [{periodo, nombre, desde, hasta}]
+let periodosPropuesta = false;             // true si aún no se han guardado (es una propuesta)
+let periodosDesdeAnio = '';
 
 
 /* ═══ RED ═══ */
@@ -346,9 +386,84 @@ async function iniciar() {
   fecha = hoy();
   document.getElementById('fecha').value = fecha;
   irModulo('asistencia');
-  await cargarGrupos();
+  await Promise.all([cargarGrupos(), cargarPeriodos()]);
   pintarCursos();
   if (gid) await cargarCurso(); else irModulo('asistencia');
+}
+
+/* ═══ PERIODOS DEL AÑO ═══ */
+async function cargarPeriodos() {
+  try {
+    const r = await post({action:'getPeriodos'});
+    if (r && Array.isArray(r.periodos)) {
+      periodos = r.periodos; periodosPropuesta = !!r.propuesta; periodosDesdeAnio = r.desdeAnio || '';
+    }
+  } catch (e) { /* sin conexión: se conservan los últimos conocidos */ }
+  if (!periodos.length) periodos = ['1','2','3'].map(n => ({periodo:n, nombre:'Periodo ' + n, desde:'', hasta:''}));
+  if (!periodos.some(p => p.periodo === periodo)) periodo = periodos[0].periodo;
+  pintarPeriodosNotas();
+}
+function pintarPeriodosNotas() {
+  document.getElementById('segPeriodo').innerHTML = periodos.map(p =>
+    `<button data-p="${p.periodo}" class="${p.periodo === periodo ? 'on' : ''}" onclick="setPeriodo('${p.periodo}')" title="${escapar(rangoTexto(p))}">${escapar(p.nombre)}</button>`).join('');
+}
+function fechaCorta(iso) {
+  if (!iso) return '';
+  return new Date(iso + 'T12:00:00').toLocaleDateString('es-CO', {day:'numeric', month:'short'});
+}
+function rangoTexto(p) { return p.desde && p.hasta ? fechaCorta(p.desde) + ' – ' + fechaCorta(p.hasta) : 'Sin fechas'; }
+
+let edPeriodos = [];
+const ERR_PER = {
+  periodos_cantidad: 'El año debe tener entre 1 y 6 periodos',
+  periodo_sin_fechas: 'Falta una fecha en el periodo {n}',
+  periodo_fechas_invertidas: 'En el periodo {n} la fecha de inicio es posterior a la de fin',
+  periodos_cruzados: 'El periodo {n} empieza antes de que termine el anterior',
+  periodo_con_notas: 'No se puede quitar el periodo {p}: ya tiene notas'
+};
+function msgPeriodos(t, err) { const m = document.getElementById('msgPeriodos'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
+function abrirEditorPeriodos() {
+  edPeriodos = periodos.map(p => ({nombre: p.nombre, desde: p.desde, hasta: p.hasta}));
+  document.getElementById('cantPeriodos').value = String(edPeriodos.length);
+  document.getElementById('avisoPeriodos').innerHTML = periodosPropuesta
+    ? `<div class="aviso">${periodosDesdeAnio
+        ? 'Propuesta para este año a partir de los periodos de ' + escapar(periodosDesdeAnio) + ', corridos un año. Revisa las fechas y guárdalas.'
+        : 'Este año aún no tiene periodos. Propón cuántos son y sus fechas, y guárdalos.'}</div>` : '';
+  msgPeriodos('', false);
+  pintarEditorPeriodos();
+}
+function pintarEditorPeriodos() {
+  document.getElementById('editorPeriodos').innerHTML = edPeriodos.map((p, k) => `
+    <div class="per-fila">
+      <b>P${k + 1}</b>
+      <input type="text" value="${escapar(p.nombre)}" placeholder="Periodo ${k + 1}" aria-label="Nombre del periodo ${k + 1}" oninput="edPeriodos[${k}].nombre=this.value">
+      <input type="date" value="${p.desde}" aria-label="Inicio del periodo ${k + 1}" oninput="edPeriodos[${k}].desde=this.value">
+      <span class="muted sep">a</span>
+      <input type="date" value="${p.hasta}" aria-label="Fin del periodo ${k + 1}" oninput="edPeriodos[${k}].hasta=this.value">
+    </div>`).join('');
+}
+function cambiarCantPeriodos(n) {
+  n = Number(n);
+  while (edPeriodos.length < n) edPeriodos.push({nombre: 'Periodo ' + (edPeriodos.length + 1), desde: '', hasta: ''});
+  edPeriodos.length = n;
+  pintarEditorPeriodos();
+}
+async function guardarPeriodos() {
+  estadoGuardado('guardando', 'Guardando…');
+  try {
+    const r = await post({action:'savePeriodos', periodos: edPeriodos});
+    if (r.error) {
+      estadoGuardado('err', 'No se guardó');
+      return msgPeriodos((ERR_PER[r.error] || 'No se guardaron los periodos').replace('{n}', r.periodo || '').replace('{p}', (r.periodos || []).join(', ')), true);
+    }
+    estadoGuardado('ok', 'Guardado ✓');
+  } catch (e) {
+    estadoGuardado('err', 'No se guardó · revisa la conexión');
+    return msgPeriodos('No se guardaron los periodos (revisa la conexión)', true);
+  }
+  await cargarPeriodos();
+  abrirEditorPeriodos();
+  msgPeriodos('Periodos guardados', false);
 }
 
 /* ═══ GRUPOS (curso + asignatura) ═══ */
@@ -391,7 +506,7 @@ function irModulo(m) {
   if (m === 'asistencia') renderAsistencia();
   if (m === 'notas') renderNotas();
   if (m === 'estudiantes') renderEstudiantes();
-  if (m === 'cursos') abrirEditorCursos();
+  if (m === 'cursos') { abrirEditorPeriodos(); abrirEditorCursos(); }
 }
 async function elegirGrupo(id) {
   const g = grupos.find(x => x.id === id);
@@ -474,7 +589,7 @@ function renderAsistencia() {
     lista.innerHTML = act.map(e => `
       <div class="fila">
         <span class="nom">${escapar(e.nombre)}</span>
-        <div class="marcas">${['P','A','E','J'].map(s =>
+        <div class="marcas">${['P','A','T','J','E'].map(s =>
           `<button data-e="${s}" class="${marcas[e.id]===s?'on':''}" onclick="marcar('${e.id}','${s}')">${s}</button>`).join('')}
         </div>
       </div>`).join('');
@@ -496,7 +611,7 @@ async function todosPresentes() {
   const pendientes = activos().filter(e => marcas[e.id] !== 'P');
   for (const e of pendientes) { await marcar(e.id, 'P'); }
 }
-const CICLO = {'': 'P', 'P': 'A', 'A': 'E', 'E': 'J', 'J': 'P'};
+const CICLO = {'': 'P', 'P': 'A', 'A': 'T', 'T': 'J', 'J': 'E', 'E': 'P'};
 async function celdaHistorica(id, f) {
   const actual = (historial.mapa[id] || {})[f] || '';
   const nuevo = CICLO[actual];
@@ -597,7 +712,7 @@ async function guardarCategorias(nuevas) {
 
 async function setPeriodo(p) {
   periodo = p;
-  document.querySelectorAll('#segPeriodo button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  pintarPeriodosNotas();
   estadoGuardado('guardando', 'Cargando…');
   try {
     const r = await post({action:'getGrades', grupo: gid, periodo});
@@ -820,6 +935,7 @@ let edGrupos = [];
 const ERR_GRUPO = {
   curso_vacio: 'Escribe el número o el nombre del curso en cada fila',
   grupo_repetido: 'Un mismo curso no puede tener dos veces la misma asignatura',
+  asignatura_requerida: 'El curso {c} tiene más de una fila: escribe la asignatura en cada una para diferenciarlas',
   grupos_invalidos: 'No se pudieron leer los cursos'
 };
 function msgCursos(t, err) { const m = document.getElementById('msgCursos'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
@@ -838,7 +954,18 @@ function renderEditorCursos() {
         ${PALETA.map(p => `<option value="${p.hex}" ${p.hex === g.color ? 'selected' : ''}>${p.nombre}</option>`).join('')}
       </select>
       <label class="muted"><input type="checkbox" ${g.activo ? 'checked' : ''} onchange="edGrupos[${k}].activo=this.checked;renderEditorCursos()"> Activo</label>
+      <button class="btn sec" onclick="otraAsignaturaEd(${k})" title="Otra asignatura para el curso ${escapar(g.curso)}">+ Otra asignatura</button>
     </div>`).join('') || '<p class="muted">Aún no hay cursos. Agrega el primero.</p>';
+}
+// Otra asignatura del mismo curso: nueva fila con el mismo número de curso.
+function otraAsignaturaEd(k) {
+  const base = edGrupos[k];
+  edGrupos.splice(k + 1, 0, {id: '', curso: base.curso, asignatura: '', color: PALETA[(edGrupos.length) % PALETA.length].hex, activo: true});
+  renderEditorCursos();
+  const filas = document.querySelectorAll('#editorCursos .fila-e');
+  const inp = filas[k + 1] && filas[k + 1].querySelectorAll('input[type=text]')[1];
+  if (inp) inp.focus();
+  if (!base.asignatura) msgCursos('Escribe también la asignatura de la primera fila del curso ' + base.curso, false);
 }
 function agregarGrupoEd() {
   edGrupos.push({id: '', curso: '', asignatura: '', color: PALETA[edGrupos.length % PALETA.length].hex, activo: true});
@@ -851,7 +978,7 @@ async function guardarCursos() {
   estadoGuardado('guardando', 'Guardando…');
   try {
     const r = await post({action:'saveGrupos', grupos: lista});
-    if (r.error) { estadoGuardado('err', 'No se guardó'); return msgCursos(ERR_GRUPO[r.error] || 'No se guardaron los cursos', true); }
+    if (r.error) { estadoGuardado('err', 'No se guardó'); return msgCursos((ERR_GRUPO[r.error] || 'No se guardaron los cursos').replace('{c}', r.curso || ''), true); }
     estadoGuardado('ok', 'Guardado ✓');
   } catch (e) {
     estadoGuardado('err', 'No se guardó · revisa la conexión');
@@ -873,6 +1000,7 @@ function renderEstudiantes() {
     <div class="fila-e ${e.activo ? '' : 'inactivo'}">
       <span class="nom">${escapar(e.nombre)}</span>
       <span class="codigo">${escapar(e.codigo || '')}</span>
+      ${e.activo ? `<button class="btn sec" onclick="abrirTraslado('${e.id}')">Cambiar de curso</button>` : ''}
       <button class="btn sec" onclick="cambiarActivo('${e.id}', ${!e.activo})">${e.activo ? 'Inactivar' : 'Reactivar'}</button>
     </div>`).join('');
 }
@@ -921,6 +1049,133 @@ async function importarLista() {
     await cargarCurso();
   } catch (e) { btn.disabled = false; document.getElementById('msgImport').textContent = 'No se pudo cargar. Revisa la conexión.'; }
 }
+
+/* ═══ CAMBIO DE CURSO ═══
+   Paso 1: curso de destino y fecha. Paso 2: nota por nota, se elige si pasa
+   a una actividad del mismo periodo en el curso nuevo o si se queda en el
+   anterior; se ven las actividades del curso nuevo para validarlas. */
+let tr = null;   // {est, destino, fecha, previa, eleccion: {clave: 'actividadDestino' | ''}}
+const ERR_TR = {
+  mismo_curso: 'El estudiante ya está en ese curso',
+  curso_destino_sin_grupos: 'Ese curso no tiene asignaturas activas: créalas primero en «Cursos»',
+  destino_repetido: 'Dos notas van a la misma actividad del curso nuevo',
+  actividad_no_existe: 'Una actividad del curso nuevo ya no existe: vuelve a revisar',
+  nota_no_existe: 'Una nota cambió mientras revisabas: vuelve a revisar',
+  movimiento_invalido: 'No se pudo validar el cambio: vuelve a revisar',
+  fecha_invalida: 'Escribe la fecha del cambio',
+  no_encontrado: 'No se encontró el estudiante'
+};
+function cerrarTraslado() { document.getElementById('modalTraslado').classList.add('hidden'); tr = null; }
+function nombrePeriodo(p) { const x = periodos.find(q => q.periodo === String(p)); return x ? x.nombre : 'Periodo ' + p; }
+function abrirTraslado(id) {
+  const est = estudiantes.find(e => e.id === id);
+  if (!est) return;
+  const cursos = [...new Set(gruposActivos().map(g => g.curso))].filter(c => c !== curso).sort();
+  tr = {est, destino: cursos[0] || '', fecha: hoy(), previa: null, eleccion: {}};
+  document.getElementById('trContenido').innerHTML = `
+    <h3 id="trTitulo">Cambiar de curso</h3>
+    <p class="muted" style="margin:0 0 12px">${escapar(est.nombre)} · hoy en el curso <b>${escapar(curso)}</b>. Su código no cambia.</p>
+    ${cursos.length ? `
+    <div class="row">
+      <label class="muted" for="trDestino">Pasa al curso</label>
+      <select id="trDestino" onchange="tr.destino=this.value">${cursos.map(c => `<option>${escapar(c)}</option>`).join('')}</select>
+      <label class="muted" for="trFecha">desde el</label>
+      <input type="date" id="trFecha" value="${tr.fecha}" onchange="tr.fecha=this.value">
+      <button class="btn" onclick="revisarTraslado()">Revisar notas</button>
+    </div>` : '<p class="tr-err">No hay otro curso activo. Créalo primero en «Cursos».</p>'}
+    <div class="msg" id="msgTr"></div>
+    <div id="trRevision"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button class="btn sec" onclick="cerrarTraslado()">Cancelar</button>
+      <button class="btn" id="btnTr" onclick="confirmarTraslado()" disabled>Cambiar de curso</button>
+    </div>`;
+  document.getElementById('modalTraslado').classList.remove('hidden');
+}
+function msgTr(t, err) { const m = document.getElementById('msgTr'); if (m) { m.textContent = t; m.className = 'msg' + (err ? ' tr-err' : ''); } }
+function claveNota(a, n) { return a.grupoOrigen.id + '|' + n.periodo + '|' + n.actividad; }
+function normal(t) { return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); }
+async function revisarTraslado() {
+  msgTr('Revisando…');
+  try {
+    const r = await post({action:'previewTransfer', estudianteId: tr.est.id, cursoDestino: tr.destino});
+    if (r.error) { tr.previa = null; document.getElementById('trRevision').innerHTML = ''; document.getElementById('btnTr').disabled = true; return msgTr(ERR_TR[r.error] || 'No se pudo revisar', true); }
+    tr.previa = r; tr.eleccion = {};
+    // Propuesta: pasa a la actividad del mismo nombre en el mismo periodo, si existe y no tiene nota.
+    r.asignaturas.forEach(a => a.notas.forEach(n => {
+      const dest = (a.destino[n.periodo] || []).find(d => normal(d.actividad) === normal(n.actividad));
+      tr.eleccion[claveNota(a, n)] = a.grupoDestino && dest && dest.valorActual === null ? dest.actividad : '';
+    }));
+    msgTr('');
+    pintarRevision();
+  } catch (e) { msgTr('No hay conexión con el servidor', true); }
+}
+function pintarRevision() {
+  const r = tr.previa;
+  let pasan = 0, quedan = 0, choques = 0;
+  tr.claves = [];
+  const html = r.asignaturas.map(a => {
+    const usadas = {};
+    a.notas.forEach(n => { const d = tr.eleccion[claveNota(a, n)]; if (d) { const k = n.periodo + '|' + normal(d); usadas[k] = (usadas[k] || 0) + 1; } });
+    const titulo = `<header><span>${escapar(a.grupoOrigen.nombre)} → ${a.grupoDestino ? escapar(a.grupoDestino.nombre) : '<span class="tr-err">sin esta asignatura en ' + escapar(r.cursoDestino) + '</span>'}</span>
+      <span class="muted">${a.notas.length} nota${a.notas.length !== 1 ? 's' : ''}</span></header>`;
+    if (!a.notas.length) return `<div class="tr-asig">${titulo}<div class="tr-dest">No tiene notas en esta asignatura.</div></div>`;
+    const periodosA = [...new Set(a.notas.map(n => n.periodo))];
+    const cuerpo = periodosA.map(p => {
+      const filas = a.notas.filter(n => n.periodo === p).map(n => {
+        const k = claveNota(a, n), elegido = tr.eleccion[k] || '';
+        if (elegido) pasan++; else quedan++;
+        const choque = elegido && usadas[p + '|' + normal(elegido)] > 1;
+        if (choque) choques++;
+        const opciones = '<option value="">Se queda en ' + escapar(a.grupoOrigen.nombre) + '</option>' +
+          (a.grupoDestino ? (a.destino[p] || []).map(d =>
+            `<option value="${escapar(d.actividad)}" ${d.actividad === elegido ? 'selected' : ''}>Pasa a: ${escapar(d.actividad)}${d.categoria ? ' (' + escapar(d.categoria) + ')' : ''}${d.valorActual !== null ? ' · reemplaza ' + d.valorActual.toFixed(1) : ''}</option>`).join('') : '');
+        return `<tr><td>${escapar(n.actividad)}${n.categoria ? '<div class="muted">' + escapar(n.categoria) + '</div>' : ''}</td>
+          <td class="v">${n.valor.toFixed(1)}</td>
+          <td><select onchange="elegirTr(${tr.claves.push(k) - 1}, this.value)" aria-label="Qué hacer con ${escapar(n.actividad)}">${opciones}</select>
+          ${choque ? '<div class="tr-err">Otra nota ya va a esta actividad</div>' : ''}</td></tr>`;
+      }).join('');
+      const destinoP = a.grupoDestino ? (a.destino[p] || []) : [];
+      const recibe = new Set(a.notas.filter(n => n.periodo === p).map(n => normal(tr.eleccion[claveNota(a, n)] || '')).filter(Boolean));
+      const validacion = !a.grupoDestino ? '' : destinoP.length
+        ? 'Actividades de ' + escapar(nombrePeriodo(p)) + ' en ' + escapar(a.grupoDestino.nombre) + ': ' + destinoP.map(d =>
+            recibe.has(normal(d.actividad)) ? `<span class="llena">${escapar(d.actividad)} ✓</span>` :
+            d.valorActual !== null ? `<span>${escapar(d.actividad)} (ya tiene ${d.valorActual.toFixed(1)})</span>` :
+            `<span class="vacia">${escapar(d.actividad)} (quedará sin nota)</span>`).join(' · ')
+        : escapar(a.grupoDestino.nombre) + ' aún no tiene actividades en ' + escapar(nombrePeriodo(p)) + ': las notas de este periodo se quedan.';
+      return `<table class="tr-tabla"><thead><tr><th>${escapar(nombrePeriodo(p))} · actividad en ${escapar(a.grupoOrigen.nombre)}</th><th>Nota</th><th>Qué hacer</th></tr></thead><tbody>${filas}</tbody></table>
+        ${validacion ? '<div class="tr-dest">' + validacion + '</div>' : ''}`;
+    }).join('');
+    return `<div class="tr-asig">${titulo}${cuerpo}</div>`;
+  }).join('');
+  document.getElementById('trRevision').innerHTML = html +
+    `<p class="tr-resumen">${pasan} nota${pasan !== 1 ? 's' : ''} pasa${pasan !== 1 ? 'n' : ''} al curso ${escapar(r.cursoDestino)} · ${quedan} se queda${quedan !== 1 ? 'n' : ''} en el curso ${escapar(r.estudiante.curso)}.</p>
+     <p class="muted" style="margin:0">La asistencia se queda en el curso donde se tomó. El cambio queda registrado con su fecha.</p>`;
+  document.getElementById('btnTr').disabled = choques > 0;
+  if (choques) msgTr('Hay notas que van a la misma actividad: corrige antes de confirmar', true); else msgTr('');
+}
+function elegirTr(i, valor) { tr.eleccion[tr.claves[i]] = valor; pintarRevision(); }
+async function confirmarTraslado() {
+  if (!tr || !tr.previa) return;
+  const r = tr.previa;
+  const movimientos = [];
+  r.asignaturas.forEach(a => a.notas.forEach(n => {
+    const d = tr.eleccion[claveNota(a, n)];
+    if (d && a.grupoDestino) movimientos.push({grupoOrigen: a.grupoOrigen.id, periodo: n.periodo, actividad: n.actividad, grupoDestino: a.grupoDestino.id, actividadDestino: d});
+  }));
+  const btn = document.getElementById('btnTr'); btn.disabled = true;
+  try {
+    const res = await escribir({action:'transferStudent', estudianteId: tr.est.id, cursoDestino: r.cursoDestino, fecha: tr.fecha, movimientos});
+    const nombre = tr.est.nombre, destino = r.cursoDestino;
+    cerrarTraslado();
+    msgEst(nombre + ' pasó al curso ' + destino + ': ' + res.movidas + ' nota' + (res.movidas !== 1 ? 's' : '') + ' pasaron y ' + res.quedan + ' se quedaron.');
+    await cargarCurso();
+    irModulo('estudiantes');
+  } catch (e) {
+    btn.disabled = false;
+    msgTr(ERR_TR[e.message] || 'No se pudo hacer el cambio. Revisa la conexión.', true);
+  }
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && tr) cerrarTraslado(); });
 
 /* ═══ INSTALACIÓN (Android) ═══ */
 window.addEventListener('beforeinstallprompt', e => {
