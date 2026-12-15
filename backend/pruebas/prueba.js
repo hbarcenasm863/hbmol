@@ -139,7 +139,7 @@ const notaSinActividad = run(`saveGrade('1004', '1', '${idAna}', 'Práctica 1', 
 afirmar('la actividad de Física no sirve en Química', notaSinActividad.error === 'actividad_no_existe', notaSinActividad);
 const verif = resp(run(`doPost({postData:{contents:JSON.stringify({action:'verificar',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('verificar responde ok con la clave correcta', verif.ok === true, verif);
-afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '4');
+afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '5');
 
 
 // ── Grupos: un curso con dos asignaturas debe nombrarlas ──
@@ -240,7 +240,28 @@ afirmar('borrar una nota con valor vacío', run(`saveGrade('gA','1','${idEva}','
 afirmar('cerrar un periodo', run(`setCierre('gA','1',true)`).cerrados.join() === '1');
 afirmar('periodo cerrado no acepta notas', run(`saveGrade('gA','1','${idEva}','T2', 5)`).error === 'periodo_cerrado');
 afirmar('periodo cerrado no acepta cambios de categorías', run(`saveCategorias('gA','1',[{nombre:'X',peso:100,actividades:[]}])`).error === 'periodo_cerrado');
+const sinConf = resp(run(`doPost({postData:{contents:JSON.stringify({action:'setCierre',grupo:'gA',periodo:'2',cerrado:true,pwd:'clave-prueba'})}}).getContent()`));
+afirmar('cerrar un periodo sin volver a escribir la contraseña se rechaza', sinConf.error === 'confirmacion_incorrecta', sinConf);
+const malaConf = resp(run(`doPost({postData:{contents:JSON.stringify({action:'setCierre',grupo:'gA',periodo:'2',cerrado:true,confirmacion:'otra',pwd:'clave-prueba'})}}).getContent()`));
+afirmar('con contraseña de confirmación equivocada se rechaza', malaConf.error === 'confirmacion_incorrecta', malaConf);
+const buenaConf = resp(run(`doPost({postData:{contents:JSON.stringify({action:'setCierre',grupo:'gA',periodo:'2',cerrado:true,confirmacion:'clave-prueba',pwd:'clave-prueba'})}}).getContent()`));
+afirmar('con la contraseña de confirmación se cierra', buenaConf.ok === true && buenaConf.cerrados.includes('2'), buenaConf);
+run(`setCierre('gA','2',false)`);
 afirmar('abrir el periodo de nuevo', run(`setCierre('gA','1',false)`).cerrados.length === 0 && run(`saveGrade('gA','1','${idEva}','T2', 4.1)`).ok === true);
+
+
+// ── Datos para informes, configuración y copia de seguridad ──
+run(`markAttendance('gA','2027-02-01','${idEva}','P')`); run(`markAttendance('gA','2027-02-02','${idEva}','E')`);
+const di = run(`getDatosInforme('gA')`);
+const diEva = di.estudiantes.find(e => e.id === idEva);
+afirmar('datos de informe: grupo, periodos y estudiante con acumulado', di.grupo.curso === '1106' && di.periodos.length === 4 && diEva.acumulado !== null, {grupo: di.grupo, acumulado: diEva.acumulado});
+afirmar('datos de informe: asistencia del año y por periodo con fechas', diEva.asistencia.anio.clases === 2 && diEva.asistencia.anio.evasiones === 1 && diEva.asistencia.periodos[0].asistencias === 1, diEva.asistencia);
+afirmar('datos de informe: estructura de categorías por periodo', di.estructura['1'].length === 2, di.estructura['1']);
+afirmar('config por defecto', run(`getConfig()`).area === 'Ciencias Naturales');
+const cfg = run(`saveConfig({institucion:'Colegio de Prueba', docente:'Docente Prueba', area:'Química', ciudad:'Bogotá D.C.', logoColegio:'no'})`);
+afirmar('guardar config', cfg.ok && cfg.config.institucion === 'Colegio de Prueba' && cfg.config.logoColegio === 'no', cfg);
+const bk = run(`backupCSV()`);
+afirmar('backup trae todas las hojas', bk.csv.includes('### Estudiantes') && bk.csv.includes('### Notas') && bk.csv.includes('Eva Prueba'));
 
 // ── Portal de consulta por código (público) ──
 const filaAna = libros[libroId].hojas['Estudiantes'].datos.find(f => f[0] === idAna);

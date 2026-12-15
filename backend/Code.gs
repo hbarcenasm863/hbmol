@@ -23,7 +23,7 @@
 const ZONA = 'America/Bogota';
 const PREFIJO_LIBRO = 'LIBRO_';
 const PREFIJO_ESQUEMA = 'ESQUEMA_';
-const VERSION_ESQUEMA = '4';   // súbelo si cambian las hojas o sus encabezados
+const VERSION_ESQUEMA = '5';   // súbelo si cambian las hojas o sus encabezados
 
 const HOJAS = {
   Grupos:       ['ID', 'Curso', 'Asignatura', 'Color', 'Activo'],
@@ -34,7 +34,8 @@ const HOJAS = {
   Actividades:  ['Curso', 'Periodo', 'Categoria', 'Actividad'],
   Periodos:     ['Periodo', 'Nombre', 'Desde', 'Hasta'],                 // del año: cantidad y fechas
   Matriculas:   ['EstudianteID', 'CursoAnterior', 'CursoNuevo', 'Fecha', 'Detalle'],  // cambios de curso
-  Cierres:      ['Curso', 'Periodo', 'Fecha'],                          // periodos cerrados por grupo (no se editan)
+  Cierres:      ['Curso', 'Periodo', 'Fecha'],
+  Config:       ['Clave', 'Valor'],                                    // datos para informes (colegio, docente…)                          // periodos cerrados por grupo (no se editan)
   Log:          ['Fecha', 'Acción', 'Curso', 'Detalle']
 };
 // Los mismos de GestiónQM: presente, ausente, retardo (tardanza), justificada, evasión
@@ -915,6 +916,86 @@ function consultarCodigo(codigo) {
   };
 }
 
+// ═══ CONFIGURACIÓN DE INFORMES ═══════════════════════════════
+// Datos que salen en el encabezado y las firmas de los documentos.
+const CLAVES_CONFIG = ['institucion', 'docente', 'area', 'ciudad', 'logoColegio'];
+function getConfig() {
+  const c = { institucion: '', docente: '', area: 'Ciencias Naturales', ciudad: 'Bogotá D.C.', logoColegio: 'si' };
+  filas_('Config').forEach(function (f) { if (CLAVES_CONFIG.indexOf(String(f[0])) >= 0) c[String(f[0])] = String(f[1]); });
+  return c;
+}
+function saveConfig(cfg) {
+  cfg = cfg || {};
+  const filas = CLAVES_CONFIG.map(function (k) { return [k, limpiarTexto_(cfg[k]).slice(0, 120)]; });
+  const sh = libro_().getSheetByName('Config');
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
+  sh.getRange(2, 1, filas.length, 2).setNumberFormat('@');
+  sh.getRange(2, 1, filas.length, 2).setValues(filas);
+  registrar_('config_guardada', '', '');
+  return { ok: true, config: getConfig() };
+}
+
+// ═══ DATOS PARA INFORMES ═════════════════════════════════════
+// Todo lo que necesitan los informes de un grupo en una sola petición:
+// estudiantes del curso, notas resumidas por periodo (misma regla que la app),
+// acumulado y conteos de asistencia por periodo y del año.
+function conteoVacio_() { return { clases: 0, asistencias: 0, inasistencias: 0, retardos: 0, justificadas: 0, evasiones: 0 }; }
+function sumarEstado_(c, e) {
+  c.clases++;
+  if (e === 'P') c.asistencias++; else if (e === 'A') c.inasistencias++;
+  else if (e === 'T') c.retardos++; else if (e === 'J') c.justificadas++; else if (e === 'E') c.evasiones++;
+}
+function getDatosInforme(grupoId) {
+  const g = getGrupos().find(function (x) { return same_(x.id, grupoId); });
+  if (!g) return { error: 'grupo_no_existe' };
+  const periodos = periodosAnio_();
+  const conFechas = periodos.every(function (p) { return p.desde && p.hasta; });
+  const estudiantes = getStudents(g.curso);
+  const resumen = resumenGrupo_(g.id, periodos, null);
+  const asis = {};
+  filas_('Asistencia').forEach(function (f) {
+    if (!same_(f[0], g.id)) return;
+    const id = String(f[2]), fecha = fechaTexto_(f[1]), e = String(f[3]);
+    const a = (asis[id] = asis[id] || { anio: conteoVacio_(), periodos: {} });
+    sumarEstado_(a.anio, e);
+    periodos.forEach(function (p) {
+      if (p.desde && p.hasta && fecha >= p.desde && fecha <= p.hasta) sumarEstado_(a.periodos[p.periodo] = a.periodos[p.periodo] || conteoVacio_(), e);
+    });
+  });
+  const estructura = {};
+  periodos.forEach(function (p) { estructura[p.periodo] = getCategorias(g.id, p.periodo); });
+  return {
+    grupo: { id: g.id, curso: g.curso, asignatura: g.asignatura, nombre: nombreGrupo_(g) },
+    periodos: periodos, asistenciaPorPeriodo: conFechas, estructura: estructura, cierres: getCierres(g.id),
+    config: getConfig(), anio: anioActual_(),
+    estudiantes: estudiantes.map(function (e) {
+      const r = resumen[e.id] || { periodos: periodos.map(function (p) { return { periodo: p.periodo, categorias: [], calculada: null, nivelacion: null, efectiva: null, ajustada: false, original: null }; }), acumulado: null };
+      const a = asis[e.id] || { anio: conteoVacio_(), periodos: {} };
+      return { id: e.id, nombre: e.nombre, codigo: e.codigo, activo: e.activo,
+        periodos: r.periodos, acumulado: r.acumulado,
+        asistencia: { anio: a.anio, periodos: periodos.map(function (p) { return a.periodos[p.periodo] || (conFechas ? conteoVacio_() : null); }) } };
+    })
+  };
+}
+
+// Copia de seguridad: todas las hojas del libro del año en un solo texto CSV.
+function backupCSV() {
+  const partes = [];
+  Object.keys(HOJAS).forEach(function (n) {
+    const sh = libro_().getSheetByName(n);
+    if (!sh) return;
+    partes.push('### ' + n);
+    sh.getDataRange().getValues().forEach(function (f) {
+      partes.push(f.map(function (v) {
+        const t = v instanceof Date ? fechaTexto_(v) : String(v);
+        return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+      }).join(','));
+    });
+  });
+  registrar_('backup_descargado', '', '');
+  return { csv: partes.join('\n'), anio: anioActual_() };
+}
+
 // ═══ ROUTER ══════════════════════════════════════════════════
 
 // Lecturas y escrituras van por POST: la contraseña viaja en el cuerpo, no en la URL.
@@ -949,8 +1030,15 @@ function doPost(e) {
       case 'getCategorias':    return responder_(getCategorias(body.grupo, body.periodo));
       case 'saveCategorias':   return responder_(saveCategorias(body.grupo, body.periodo, body.categorias));
       case 'getGrades':        return responder_(getGrades(body.grupo, body.periodo));
+      case 'getConfig':        return responder_(getConfig());
+      case 'saveConfig':       return responder_(saveConfig(body.config));
+      case 'getDatosInforme':  return responder_(getDatosInforme(body.grupo));
+      case 'backupCSV':        return responder_(backupCSV());
       case 'getCierres':       return responder_(getCierres(body.grupo));
-      case 'setCierre':        return responder_(setCierre(body.grupo, body.periodo, body.cerrado));
+      case 'setCierre':
+        // Cerrar o abrir un periodo exige escribir de nuevo la contraseña (no basta un clic).
+        if (!body.confirmacion || body.confirmacion !== PropertiesService.getScriptProperties().getProperty('PASSWORD')) return responder_({ error: 'confirmacion_incorrecta' });
+        return responder_(setCierre(body.grupo, body.periodo, body.cerrado));
       case 'getAcumulado':     return responder_(getAcumulado(body.grupo));
       case 'getPeriodos':      return responder_(getPeriodos());
       case 'savePeriodos':     return responder_(savePeriodos(body.periodos));

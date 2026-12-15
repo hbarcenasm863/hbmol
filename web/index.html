@@ -148,6 +148,14 @@ th.niv{background:#f5f3ff;color:var(--vio)}
 .update-banner div{flex:1;font-size:.85rem}
 .update-banner button{background:#22d3ee;color:#031336;border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer}
 
+/* ── Informes ── */
+.inf-t{margin:0 0 10px;color:var(--navy);font-size:1rem}
+.inf-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.inf-barra{position:sticky;top:58px;z-index:15;justify-content:space-between}
+.cfg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.cfg-grid label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--mut)}
+#infDoc{overflow-x:auto}
+
 /* ── Periodos del año ── */
 .per-fila{display:grid;grid-template-columns:34px minmax(120px,1fr) 150px auto 150px;gap:8px;align-items:center;margin-bottom:6px}
 .per-fila b{color:var(--navy)}
@@ -198,6 +206,7 @@ th.niv{background:#f5f3ff;color:var(--vio)}
     <button class="mbtn" data-m="asistencia" onclick="irModulo('asistencia')"><span>📋</span>Asistencia</button>
     <button class="mbtn" data-m="notas" onclick="irModulo('notas')"><span>📝</span>Notas</button>
     <button class="mbtn" data-m="estudiantes" onclick="irModulo('estudiantes')"><span>👥</span>Estudiantes</button>
+    <button class="mbtn" data-m="informes" onclick="irModulo('informes')"><span>📄</span>Informes</button>
     <button class="mbtn" data-m="cursos" onclick="irModulo('cursos')"><span>🏫</span>Cursos</button>
     <div style="margin-top:auto;padding-top:12px">
       <button class="mbtn" onclick="cerrarSesion()"><span>🔒</span>Cerrar sesión</button>
@@ -283,6 +292,12 @@ th.niv{background:#f5f3ff;color:var(--vio)}
           <div id="resultadoImport"></div>
         </div>
       </section>
+      <!-- INFORMES -->
+      <section id="mInformes" class="hidden">
+        <div id="infPanel"></div>
+        <div id="infVista" class="hidden"></div>
+      </section>
+
       <section id="mCursos" class="hidden">
         <div class="card">
           <div class="row" style="justify-content:space-between;margin-bottom:6px">
@@ -309,6 +324,19 @@ th.niv{background:#f5f3ff;color:var(--vio)}
           <div class="msg" id="msgCursos"></div>
           <p class="muted" style="margin:8px 0 0">Desactivar un curso lo oculta, pero conserva su historial. Cambiar el número de un curso no cambia el curso de sus estudiantes: hazlo en Estudiantes.</p>
         </div>
+        <div class="card">
+          <b>Datos para los informes</b>
+          <p class="muted" style="margin:4px 0 10px">Salen en el encabezado y las firmas de los informes, boletines y actas.</p>
+          <div class="cfg-grid">
+            <label>Colegio<input type="text" id="cfgInstitucion" placeholder="Nombre del colegio"></label>
+            <label>Docente<input type="text" id="cfgDocente" placeholder="Nombre completo del docente"></label>
+            <label>Área<input type="text" id="cfgArea" placeholder="Ciencias Naturales"></label>
+            <label>Ciudad<input type="text" id="cfgCiudad" placeholder="Bogotá D.C."></label>
+          </div>
+          <label class="muted" style="display:block;margin:8px 0"><input type="checkbox" id="cfgLogo"> Usar el logo del colegio en los documentos (si no, el de HBMol)</label>
+          <button class="btn" onclick="guardarConfigInformes()">Guardar datos</button>
+          <div class="msg" id="msgCfg"></div>
+        </div>
       </section>
     </div>
   </div>
@@ -317,6 +345,7 @@ th.niv{background:#f5f3ff;color:var(--vio)}
     <button data-m="asistencia" onclick="irModulo('asistencia')"><span class="ico">📋</span>Asistencia</button>
     <button data-m="notas" onclick="irModulo('notas')"><span class="ico">📝</span>Notas</button>
     <button data-m="estudiantes" onclick="irModulo('estudiantes')"><span class="ico">👥</span>Estudiantes</button>
+    <button data-m="informes" onclick="irModulo('informes')"><span class="ico">📄</span>Informes</button>
     <button data-m="cursos" onclick="irModulo('cursos')"><span class="ico">🏫</span>Cursos</button>
   </nav>
 </section>
@@ -338,7 +367,7 @@ const PALETA = [
   {hex:'#7c3aed', nombre:'Morado'}, {hex:'#16a34a', nombre:'Verde'}, {hex:'#c2410c', nombre:'Naranja'},
   {hex:'#0369a1', nombre:'Azul'}, {hex:'#be185d', nombre:'Magenta'}
 ];
-const NOMBRES_MODULO = {asistencia:'Asistencia', notas:'Notas', estudiantes:'Estudiantes', cursos:'Cursos'};
+const NOMBRES_MODULO = {asistencia:'Asistencia', notas:'Notas', estudiantes:'Estudiantes', informes:'Informes', cursos:'Cursos'};
 
 /* ═══ ESTADO ═══ */
 let PWD = sessionStorage.getItem('hbmol_pwd') || '';
@@ -614,7 +643,7 @@ function pintarNav() {
   document.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === modulo));
   const g = grupoActual();
   document.getElementById('titulo').textContent = NOMBRES_MODULO[modulo] + (g ? ' · ' + nombreGrupo(g) : '');
-  ['asistencia','notas','estudiantes','cursos'].forEach(m =>
+  ['asistencia','notas','estudiantes','informes','cursos'].forEach(m =>
     document.getElementById('m' + m[0].toUpperCase() + m.slice(1)).classList.toggle('hidden', m !== modulo));
 }
 function irModulo(m) {
@@ -623,7 +652,8 @@ function irModulo(m) {
   if (m === 'asistencia') renderAsistencia();
   if (m === 'notas') renderNotas();
   if (m === 'estudiantes') renderEstudiantes();
-  if (m === 'cursos') { abrirEditorPeriodos(); abrirEditorCursos(); }
+  if (m === 'informes') { document.getElementById('infVista').classList.add('hidden'); document.getElementById('infPanel').classList.remove('hidden'); renderInformes(); }
+  if (m === 'cursos') { abrirEditorPeriodos(); abrirEditorCursos(); abrirConfigInformes(); }
 }
 async function elegirGrupo(id) {
   const g = grupos.find(x => x.id === id);
@@ -935,14 +965,36 @@ async function cargarCierres() {
   pintarPeriodosNotas();
 }
 function periodoCerrado() { return cierres.includes(periodo); }
-async function alternarCierre() {
+// Cerrar o abrir un periodo pide escribir otra vez la contraseña; el servidor la verifica.
+function alternarCierre() {
   const cerrar = !periodoCerrado();
   const nombre = nombrePeriodo(periodo);
-  if (cerrar && !confirm('¿Cerrar ' + nombre + '? Nadie podrá cambiar sus notas ni sus categorías hasta que lo abras de nuevo.')) return;
+  document.getElementById('trContenido').innerHTML = `
+    <h3 id="trTitulo">${cerrar ? '🔒 Cerrar' : '🔓 Abrir'} ${escapar(nombre)} · ${escapar(nombreGrupo(grupoActual()))}</h3>
+    <p class="muted">${cerrar ? 'Con el periodo cerrado nadie puede cambiar sus notas ni sus categorías.' : 'Al abrirlo se podrán cambiar otra vez sus notas y categorías.'} Por seguridad, escribe tu contraseña.</p>
+    <form onsubmit="event.preventDefault();confirmarCierre(${cerrar})">
+      <input type="password" id="pwdCierre" autocomplete="current-password" placeholder="Contraseña" style="width:100%">
+      <div class="msg" id="msgCierre"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:8px">
+        <button type="button" class="btn sec" onclick="cerrarTraslado()">Cancelar</button>
+        <button type="submit" class="btn">${cerrar ? 'Cerrar periodo' : 'Abrir periodo'}</button>
+      </div>
+    </form>`;
+  tr = {cierre: true};
+  document.getElementById('modalTraslado').classList.remove('hidden');
+  setTimeout(() => document.getElementById('pwdCierre').focus(), 50);
+}
+async function confirmarCierre(cerrar) {
+  const conf = document.getElementById('pwdCierre').value;
+  const m = document.getElementById('msgCierre');
+  if (!conf) { m.textContent = 'Escribe la contraseña'; m.className = 'msg err'; return; }
   try {
-    const r = await escribir({action:'setCierre', grupo: gid, periodo, cerrado: cerrar});
+    const r = await post({action:'setCierre', grupo: gid, periodo, cerrado: cerrar, confirmacion: conf});
+    if (r.error) { m.textContent = r.error === 'confirmacion_incorrecta' ? 'Contraseña incorrecta' : 'No se pudo cambiar el periodo'; m.className = 'msg err'; return; }
     cierres = r.cerrados || [];
-  } catch (e) { return; }
+    estadoGuardado('ok', cerrar ? 'Periodo cerrado ✓' : 'Periodo abierto ✓');
+  } catch (e) { m.textContent = 'No hay conexión'; m.className = 'msg err'; return; }
+  cerrarTraslado();
   pintarPeriodosNotas();
   renderNotas();
 }
@@ -1421,5 +1473,7 @@ if ('serviceWorker' in navigator) window.addEventListener('load', () => {
 document.getElementById('pwd').addEventListener('keydown', e => { if (e.key === 'Enter') entrar(); });
 if (PWD) iniciar(); else document.getElementById('vLogin').classList.remove('hidden');
 </script>
+<script src="informes.js"></script>
+<script>document.head.insertAdjacentHTML('beforeend', '<style>' + CSS_DOC + '</style>');</script>
 </body>
 </html>
