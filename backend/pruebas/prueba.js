@@ -153,8 +153,20 @@ const pCruzados = run(`savePeriodos([{nombre:'P1', desde:'2027-01-25', hasta:'20
 afirmar('periodos que se cruzan se rechazan', pCruzados.error === 'periodos_cruzados' && pCruzados.periodo === 2, pCruzados);
 const pInvertido = run(`savePeriodos([{nombre:'P1', desde:'2027-05-01', hasta:'2027-04-01'}])`);
 afirmar('periodo con fechas invertidas se rechaza', pInvertido.error === 'periodo_fechas_invertidas', pInvertido);
-const pSinFecha = run(`savePeriodos([{nombre:'P1', desde:'', hasta:'2027-04-01'}])`);
-afirmar('periodo sin fecha se rechaza', pSinFecha.error === 'periodo_sin_fechas', pSinFecha);
+const pSinFecha = run(`savePeriodos([{nombre:'P1', desde:'', hasta:'2027-04-01'}, {nombre:'P2', desde:'', hasta:''}])`);
+afirmar('periodos sin fechas se aceptan (se usa «Fin de periodo»)', pSinFecha.ok === true, pSinFecha);
+const ef = run(`periodosEfectivos_([{periodo:'1',desde:'',hasta:'2027-04-01'},{periodo:'2',desde:'',hasta:''},{periodo:'3',desde:'',hasta:''}])`);
+afirmar('rangos efectivos: P1 desde el 1 de enero, P2 en curso desde el día siguiente, P3 sin rango',
+  ef[0].inicio === '2027-01-01' && ef[0].fin === '2027-04-01' && ef[1].inicio === '2027-04-02' && ef[1].enCurso && ef[2].inicio === '', ef);
+const ef2 = run(`periodosEfectivos_([{periodo:'1',desde:'',hasta:''},{periodo:'2',desde:'2027-05-01',hasta:''}])`);
+afirmar('rangos efectivos: sin fin, P1 termina el día antes de que empiece P2', ef2[0].fin === '2027-04-30' && ef2[1].enCurso === true, ef2);
+run(`hoyISO_ = function () { return '2027-06-10'; }`);   // «hoy» dentro del año de la prueba
+const fin1 = run(`finPeriodo('2')`);
+const hoyP = run(`hoyISO_()`);
+const finFuturo = run(`savePeriodos([{nombre:'P1', desde:'2027-07-01', hasta:''}]) && finPeriodo('1')`);
+afirmar('«Fin de periodo» no deja cerrar un periodo que aún no empieza', finFuturo.error === 'periodo_no_ha_empezado', finFuturo);
+afirmar('«Fin de periodo» marca hoy como fin, completa el inicio y el siguiente empieza mañana', fin1.ok && fin1.periodos[1].desde === '2027-04-02' && fin1.periodos[1].hasta === hoyP, fin1);
+run(`savePeriodos([{nombre:'P1', desde:'', hasta:''}])`);
 const pCuatro = run(`savePeriodos([
   {nombre:'Primer periodo', desde:'2027-01-25', hasta:'2027-04-09'},
   {nombre:'', desde:'2027-04-19', hasta:'2027-06-18'},

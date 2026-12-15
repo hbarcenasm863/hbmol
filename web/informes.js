@@ -86,7 +86,7 @@ function firmas(izq, der) {
 }
 function pie() { return '<div class="pie">Informe generado automáticamente con reglas predefinidas y revisado por el docente. HBMol.</div>'; }
 function conteoHtml(a) {
-  if (!a) return '<p class="nota-p">La asistencia por periodo aparece cuando el docente registra las fechas de los periodos.</p>';
+  if (!a) return '<p class="nota-p">La asistencia de este periodo aparece cuando el periodo empieza (con fechas o al marcar el fin del anterior).</p>';
   return `<div class="conteo"><div><b>${a.clases}</b><span>Clases</span></div><div class="ok"><b>${a.asistencias}</b><span>Asistencias</span></div>
     <div class="mal"><b>${a.inasistencias}</b><span>Inasistencias</span></div><div class="ret"><b>${a.retardos}</b><span>Retardos</span></div>
     <div class="eva"><b>${a.evasiones}</b><span>Evasiones</span></div><div class="jus"><b>${a.justificadas}</b><span>Justificadas</span></div></div>`;
