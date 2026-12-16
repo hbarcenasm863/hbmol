@@ -32,6 +32,12 @@ const ENLACES_STICKER = {
 };
 
 /* ── Utilidades ── */
+// Cómo se calcula la nota final, según los pesos de los periodos del año
+function textoPesos(periodos) {
+  const con = (periodos || []).filter(p => p.peso);
+  return con.length ? 'promedio ponderado de los periodos: ' + con.map(p => p.nombre + ' ' + p.peso + '%').join(', ')
+    : 'promedio de los periodos con notas, todos con el mismo peso';
+}
 function d1(x) { return x === null || x === undefined ? '—' : x === 'NE' ? 'NE' : (Math.floor(Number(x) * 10 + 1e-7) / 10).toFixed(1); }
 function nivelDe(n) {
   if (n === null || n === undefined) return { t: 'Sin notas', c: '#64748b', bg: '#f1f5f9' };
@@ -257,7 +263,7 @@ function hojaFinal(d, e, obs) {
     ${ficha([['Estudiante', e.nombre], ['Código', e.codigo || '—'], ['Curso', d.grupo.curso], ['Año', d.anio], ['Docente', c.docente || '—']])}
     <h4>1. Resultados por periodo</h4>
     <table><thead><tr><th>Periodo</th><th class="n">Nota del periodo</th><th class="n">Nivelación</th><th class="n">Nota que cuenta</th><th>Desempeño</th></tr></thead>
-      <tbody>${filas}<tr class="tot"><td colspan="3">NOTA FINAL DEL AÑO (promedio de los periodos)</td><td class="n">${d1(e.acumulado)}</td><td>${nivelDe(e.acumulado).t}</td></tr></tbody></table>
+      <tbody>${filas}<tr class="tot"><td colspan="3">NOTA FINAL DEL AÑO (${textoPesos(d.periodos)})</td><td class="n">${d1(e.acumulado)}</td><td>${nivelDe(e.acumulado).t}</td></tr></tbody></table>
     <h4>2. Asistencia del año</h4>
     <table><thead><tr><th>Periodo</th><th class="n">Clases</th><th class="n">Asistencias</th><th class="n">Inasistencias</th><th class="n">Retardos</th><th class="n">Evasiones</th><th class="n">Justificadas</th></tr></thead>
       <tbody>${asis}<tr class="tot"><td>Total del año</td><td class="n">${t.clases}</td><td class="n">${t.asistencias}</td><td class="n">${t.inasistencias}</td><td class="n">${t.retardos}</td><td class="n">${t.evasiones}</td><td class="n">${t.justificadas}</td></tr></tbody></table>
@@ -312,7 +318,7 @@ function hojaFinalCurso(d) {
     <h4>1. Distribución por desempeño final</h4>${tablaNiveles(r)}
     <h4>2. Resultados por estudiante</h4>
     <table><thead><tr><th class="n" rowspan="2">#</th><th rowspan="2">Estudiante</th>${cabeceraRealNivelada(d.periodos).fila1}<th class="n" rowspan="2">Final</th><th class="n" rowspan="2">Inas.</th><th class="n" rowspan="2">Eva.</th><th rowspan="2">Resultado</th></tr><tr>${cabeceraRealNivelada(d.periodos).fila2}</tr></thead><tbody>${filas}</tbody></table>
-    <p class="nota-p">Real = nota calculada. Nivelada: N = nota de la nivelación; * = sube a 3.0 por el parágrafo 1 del Art. 28.5. Cuando hay nota nivelada, es la que cuenta. Final = promedio de los periodos con notas, truncado a un decimal. Inas./Eva. = inasistencias y evasiones del año.</p>
+    <p class="nota-p">Real = nota calculada. Nivelada: N = nota de la nivelación; * = sube a 3.0 por el parágrafo 1 del Art. 28.5. Cuando hay nota nivelada, es la que cuenta. Final = ${textoPesos(d.periodos)}, truncado a un decimal. Inas./Eva. = inasistencias y evasiones del año.</p>
     <h4>3. Observaciones de la comisión de evaluación</h4><div class="obs">&nbsp;</div>
     ${firmas({ nombre: '', rol: 'Director de grupo' }, { nombre: c.docente, rol: 'Docente' })}${pie()}</div>`;
 }
@@ -325,7 +331,7 @@ function hojaSustentacion(d) {
     <h4>1. Estudiantes que deben presentar sustentación final</h4>
     ${deben.length ? `<table><thead><tr><th class="n" rowspan="2">#</th><th rowspan="2">Estudiante</th>${cabeceraRealNivelada(d.periodos).fila1}<th class="n" rowspan="2">Acumulado</th></tr><tr>${cabeceraRealNivelada(d.periodos).fila2}</tr></thead><tbody>${filas}</tbody></table>
       <p class="nota-p">Real = nota calculada. Nivelada: N = nivelación; * = 3.0 por el parágrafo 1 del Art. 28.5.</p>` : '<p>Ningún estudiante debe presentar sustentación.</p>'}
-    <h4>2. Regla</h4><div class="analisis"><p>Quien tenga <b>nota acumulada menor a 3.0</b> (promedio de los periodos, con igual peso cada uno) no logró los mínimos necesarios para la aprobación de la asignatura y debe presentarse a la <b>sustentación final</b>. Quien la apruebe obtendrá una nota de <b>3.0</b> (Art. 28.15).</p></div>
+    <h4>2. Regla</h4><div class="analisis"><p>Quien tenga <b>nota acumulada menor a 3.0</b> (${textoPesos(d.periodos)}) no logró los mínimos necesarios para la aprobación de la asignatura y debe presentarse a la <b>sustentación final</b>. Quien la apruebe obtendrá una nota de <b>3.0</b> (Art. 28.15).</p></div>
     ${firmas({ nombre: '', rol: 'Coordinación académica' }, { nombre: c.docente, rol: 'Docente' })}${pie()}</div>`;
 }
 function svgQr(url) { const q = qrcode(0, 'M'); q.addData(url); q.make(); return q.createSvgTag({ cellSize: 2, margin: 0, scalable: true }); }

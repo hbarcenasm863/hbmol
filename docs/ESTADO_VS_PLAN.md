@@ -21,7 +21,7 @@ Revisión del 15 de diciembre de 2026, comparando este repositorio con `gestionq
 | Periodos del año (1 a 6, con fechas), propuestos desde el año anterior | `getPeriodos` / `savePeriodos`, módulo Cursos |
 | Dos asignaturas en un mismo curso, con asignatura obligatoria | `saveGrupos`, botón «+ Otra asignatura» |
 | Cambio de curso con revisión nota por nota (pasa o se queda) e historial | `previewTransfer` / `transferStudent`, hoja `Matriculas` |
-| Portal de consulta por código para estudiantes y acudientes (notas y asistencia en vivo, nombre abreviado, límite de intentos) | `consultarCodigo`, `web/consulta.html` |
+| Consulta por código para estudiantes y acudientes (notas con fecha de calificación, acumulado y asistencia en vivo, nombre abreviado, límite de intentos), en Google Sites | `backend/Consulta.gs` (proyecto aparte, solo lectura) |
 | Logo de HBMol en el inicio de sesión, la barra lateral y el portal | `web/` |
 
 ## Falta, por etapa del plan
@@ -53,7 +53,7 @@ Revisión del 15 de diciembre de 2026, comparando este repositorio con `gestionq
 3. ~~Número de periodos y fechas de 2027.~~ Se definen en la app, en el módulo Cursos.
 4. ~~Notas en traslados~~: el docente decide nota por nota en la ventana de cambio de curso.
 5. Otros docentes.
-6. ~~Portal del estudiante~~: hecho (`consulta.html`). Falta decidir si muestra observaciones del docente.
+6. ~~Portal del estudiante~~: hecho (`backend/Consulta.gs`, proyecto aparte para Google Sites). Falta decidir si muestra observaciones del docente.
 7. Nombre definitivo del repositorio.
 8. Consulta a rectoría o a la SED sobre la Directiva 002.
 
