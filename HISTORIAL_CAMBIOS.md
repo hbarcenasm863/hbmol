@@ -2,6 +2,21 @@
 
 Constancia de cada sesión de trabajo (numeral 3.9 de la Directiva 002 de 2026). La más reciente va primero.
 
+## 2026-12-16 · Claude Code (sesión en la nube)
+
+**Qué se hizo** (pedido del docente: «a esa página solo accederé yo… la consulta de notas como lo hacía GestiónQM con otro Apps Script… agregando el timestamp de cuando se calificó» y «dejar elegir el porcentaje de cada periodo o si todos pesan lo mismo»)
+- **Consulta aparte para Google Sites** (`backend/Consulta.gs`): otro proyecto de Apps Script, de solo lectura, con su propia página. Muestra por asignatura y periodo cada actividad con su nota y la fecha y hora en que se calificó, la nota del periodo, la nivelación, la pestaña Acumulado y la asistencia. Mismo límite de intentos y nombre abreviado.
+- **La app del docente ya no tiene nada público:** se quitaron `web/consulta.html`, el enlace del inicio de sesión y la acción `consultar` de `Code.gs`. La página pide a los buscadores no indexarla.
+- **Fecha de calificación:** la hoja Notas tiene la columna `Calificada` (fecha y hora de la última vez que cambió la nota). En libros existentes se agrega sola (esquema 6).
+- **Peso de cada periodo:** en Cursos → Periodos, la casilla «Todos los periodos pesan lo mismo» o un porcentaje por periodo (deben sumar 100). El acumulado de la app, los informes y la consulta lo usan; mientras falten periodos, el peso se reparte entre los que ya tienen nota.
+
+**Datos usados:** solo datos inventados.
+
+**Pendiente de revisión del docente**
+- Pegar `backend/Code.gs` en el proyecto de HBMol y publicar una versión nueva.
+- Crear el proyecto «HBMol Consulta» con `backend/Consulta.gs`, publicarlo e insertarlo en Google Sites (pasos en `docs/PORTAL_CONSULTA.md`).
+- Revisar en Cursos → Periodos si el colegio usa el mismo peso o porcentajes distintos.
+
 ## 2026-12-15 · Claude Code (sesión en la nube), quinta parte
 
 **Qué se hizo** (pedido del docente: «fechas de periodo o algo donde pueda clickear fin de periodo»)

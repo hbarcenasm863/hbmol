@@ -1,4 +1,4 @@
-const { run, libros, props, ctx } = require('./harness.js');
+const { run, libros, props, ctx, proyectoConsulta } = require('./harness.js');
 let fallos = 0;
 function afirmar(nombre, cond, extra) {
   console.log((cond ? 'OK   ' : 'FALLA') + ' ' + nombre + (extra !== undefined ? ' → ' + JSON.stringify(extra) : ''));
@@ -139,7 +139,7 @@ const notaSinActividad = run(`saveGrade('1004', '1', '${idAna}', 'Práctica 1', 
 afirmar('la actividad de Física no sirve en Química', notaSinActividad.error === 'actividad_no_existe', notaSinActividad);
 const verif = resp(run(`doPost({postData:{contents:JSON.stringify({action:'verificar',pwd:'clave-prueba'})}}).getContent()`));
 afirmar('verificar responde ok con la clave correcta', verif.ok === true, verif);
-afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '5');
+afirmar('el esquema del libro queda marcado para no revisar hojas en cada petición', props['ESQUEMA_2027'] === '6');
 
 
 // ── Grupos: un curso con dos asignaturas debe nombrarlas ──
@@ -285,22 +285,50 @@ afirmar('copia la estructura solo a destinos vacíos', cp.ok && cp.copiados.leng
 afirmar('el destino queda con las mismas categorías y actividades', JSON.stringify(run(`getCategorias('gB','2')`)) === JSON.stringify(run(`getCategorias('gA','1')`)));
 afirmar('copiar desde un periodo sin categorías se rechaza', run(`copyCategorias('gB','4',[{grupo:'gA',periodo:'4'}])`).error === 'origen_vacio');
 
-// ── Portal de consulta por código (público) ──
+// ── La app del docente ya no tiene acciones públicas ──
 const filaAna = libros[libroId].hojas['Estudiantes'].datos.find(f => f[0] === idAna);
 const codAna = String(filaAna[3]);
-const inactiva = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna}'})}}).getContent()`));
-afirmar('un estudiante inactivo no aparece en el portal', inactiva.error === 'no_encontrado', inactiva);
+const publica = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna}'})}}).getContent()`));
+afirmar('la Web App del docente ya no responde la consulta sin contraseña', publica.error === 'auth', publica);
+ctx.CacheService.getScriptCache().remove('auth_fallos');   // ese intento contó como fallo de clave
+
+// ── Fecha y hora de cada calificación ──
+const hNotas = libros[libroId].hojas['Notas'].datos;
+afirmar('la hoja Notas tiene la columna Calificada', hNotas[0][5] === 'Calificada', hNotas[0]);
+const filaT1 = () => hNotas.find(f => f[0] === 'g1005q' && f[2] === idAna && f[3] === 'Taller 1');
+afirmar('al calificar se guarda la fecha y hora', filaT1() && filaT1()[5] instanceof Date, filaT1());
+const marca = new Date(2027, 1, 3, 9, 15); filaT1()[5] = marca;
+run(`saveGrade('g1005q', '1', '${idAna}', 'Taller 1', 3.8)`);
+afirmar('guardar la misma nota no cambia la fecha', filaT1()[5] === marca);
+run(`saveGrade('g1005q', '1', '${idAna}', 'Taller 1', 3.9)`);
+afirmar('cambiar la nota actualiza la fecha', filaT1()[5] !== marca && filaT1()[5] instanceof Date && filaT1()[4] === 3.9);
+run(`saveGrade('g1005q', '1', '${idAna}', 'Taller 1', 3.8)`);
+filaT1()[5] = marca;
+// Libro de un año anterior sin la columna: se agrega el encabezado sin tocar datos
+hNotas[0][5] = '';
+run(`asegurarHojas_(libro_())`);
+afirmar('a un libro viejo se le agrega el encabezado Calificada', hNotas[0][5] === 'Calificada' && filaT1()[4] === 3.8);
+
+// ── Consulta: proyecto de Apps Script aparte, de solo lectura ──
+const C = proyectoConsulta();
+const pagina = C.run(`doGet()`);
+afirmar('la consulta es una página que se puede insertar en Google Sites', pagina.xfo === 'ALLOWALL' && pagina.html.includes('google.script.run') && pagina.html.includes('icon-192.png') && !pagina.html.includes('${'), pagina.titulo);
+const antesNotas = JSON.stringify(libros[libroId].hojas['Notas'].datos);
+run(`setStudentActive('${idAna}', false)`);
+afirmar('un estudiante inactivo no aparece en la consulta', C.run(`consultar('${codAna}')`).error === 'no_encontrado');
 run(`setStudentActive('${idAna}', true)`);
-const cons = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna.toLowerCase().slice(0,3)}-${codAna.slice(3)}'})}}).getContent()`));
-afirmar('consulta sin contraseña con el código (sin importar mayúsculas ni guion)', cons.ok === true && cons.estudiante.curso === '1005', cons);
-afirmar('la consulta muestra el nombre abreviado, no el completo', cons.estudiante.nombre === 'Ana P.', cons.estudiante.nombre);
+const cons = C.run(`consultar('${codAna.toLowerCase().slice(0,3)}-${codAna.slice(3)}')`);
+afirmar('consulta con el código (sin importar mayúsculas ni guion)', cons.ok === true && cons.estudiante.curso === '1005', cons);
+afirmar('muestra el nombre abreviado, no el completo', cons.estudiante.nombre === 'Ana P.', cons.estudiante.nombre);
 const consQ = cons.asignaturas.find(a => a.asignatura.toLowerCase() === 'química');
 const p1 = consQ && consQ.periodos.find(p => p.periodo === '1');
-afirmar('la consulta trae las notas por categoría y la definitiva del periodo', p1 && p1.definitiva !== null && p1.categorias.some(c => c.actividades.some(a => a.nombre === 'Taller 1' && a.nota === 3.8)), JSON.stringify(p1));
-afirmar('la consulta usa los periodos del año', cons.periodos.length === 4, cons.periodos.map(p => p.nombre));
-afirmar('la consulta no devuelve IDs internos ni el nombre completo', !JSON.stringify(cons).includes(idAna) && !JSON.stringify(cons).includes('Pérez'));
-const noExiste = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'ZZZZZZ'})}}).getContent()`));
-afirmar('código inexistente responde no_encontrado', noExiste.error === 'no_encontrado', noExiste);
+const t1 = p1 && [].concat(...p1.categorias.map(c => c.actividades)).find(a => a.nombre === 'Taller 1');
+afirmar('trae cada actividad con su nota y la fecha y hora en que se calificó', t1 && t1.nota === 3.8 && t1.calificada === '2027-02-03 09:15', t1);
+afirmar('trae la última nota registrada', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(cons.ultimaCalificacion) && /^\d{4}-\d{2}-\d{2}/.test(consQ.ultimaCalificacion), cons.ultimaCalificacion);
+afirmar('usa los periodos del año', cons.periodos.length === run(`periodosAnio_()`).length, cons.periodos.map(p => p.nombre));
+afirmar('no devuelve IDs internos ni el nombre completo', !JSON.stringify(cons).includes(idAna) && !JSON.stringify(cons).includes('Pérez'));
+afirmar('código inexistente responde no_encontrado', C.run(`consultar('ZZZZZZ')`).error === 'no_encontrado');
+afirmar('la consulta no modifica las notas', JSON.stringify(libros[libroId].hojas['Notas'].datos) === antesNotas);
 
 // Límite de intentos: 10 fallos bloquean; ni la clave correcta entra durante el bloqueo
 const fallidos = [];
@@ -314,12 +342,37 @@ const doGetRes = run(`doGet({parameter:{}}).getContent()`);
 afirmar('doGet ya no devuelve datos (solo estado)', !doGetRes.includes('nombre') && doGetRes.includes('HBMol'), doGetRes);
 
 
-// Bloqueo del portal: 30 códigos fallidos bloquean, y el bloqueo responde igual que un código inexistente
-for (let i = 0; i < 29; i++) run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'XXXXX${i % 10}'})}}).getContent()`);
-const trasBloqueo = resp(run(`doPost({postData:{contents:JSON.stringify({action:'consultar',codigo:'${codAna}'})}}).getContent()`));
-afirmar('con el portal bloqueado, un código válido responde igual que uno inexistente', trasBloqueo.error === 'no_encontrado', trasBloqueo);
-afirmar('el bloqueo del portal queda en el Log', libros[libroId].hojas['Log'].datos.some(f => f[1] === 'consulta_bloqueada'));
+// ── Peso de cada periodo en el acumulado ──
+const perAhora = run(`periodosAnio_()`);
+const conPesos = (ws) => perAhora.map((p, k) => ({ nombre: p.nombre, desde: p.desde, hasta: p.hasta, peso: ws[k] }));
+const nP = perAhora.length;
+afirmar('pesos incompletos se rechazan', run(`savePeriodos(${JSON.stringify(conPesos([50].concat(Array(nP - 1).fill(''))))})`).error === 'periodo_peso_invalido');
+const malos = run(`savePeriodos(${JSON.stringify(conPesos(Array(nP).fill(10)))})`);
+afirmar('pesos que no suman 100 se rechazan', malos.error === 'pesos_suma_no_100' && malos.total === nP * 10, malos);
+const pesos = nP === 2 ? [40, 60] : [10, 30].concat(Array(nP - 2).fill(60 / (nP - 2)));
+const okPesos = run(`savePeriodos(${JSON.stringify(conPesos(pesos))})`);
+afirmar('pesos que suman 100 se guardan', okPesos.ok === true && okPesos.periodos.map(p => p.peso).join() === pesos.join(), okPesos);
+const acP = run(`getAcumulado('gA')`).estudiantes.find(e => e.estudianteId === idEva);
+const conNota = acP.periodos.map((p, k) => ({ e: p.efectiva, w: pesos[k] })).filter(x => x.e !== null);
+const esperado = Math.floor(conNota.reduce((s, x) => s + x.e * x.w, 0) / conNota.reduce((s, x) => s + x.w, 0) * 10 + 1e-7) / 10;
+afirmar('el acumulado pondera cada periodo con su peso', acP.acumulado === esperado, { acumulado: acP.acumulado, esperado });
+const codEva = String(libros[libroId].hojas['Estudiantes'].datos.find(f => f[0] === idEva)[3]);
+const consEva = C.run(`consultar('${codEva}')`).asignaturas[0];
+afirmar('la consulta calcula igual que la app (periodos y acumulado ponderado)',
+  consEva.acumulado === acP.acumulado && consEva.periodos.every((p, k) => p.definitiva === acP.periodos[k].efectiva && p.calculada === acP.periodos[k].calculada),
+  { consulta: consEva.periodos.map(p => p.definitiva).concat(consEva.acumulado), app: acP.periodos.map(p => p.efectiva).concat(acP.acumulado) });
+const igual = run(`savePeriodos(${JSON.stringify(conPesos(Array(nP).fill('')))})`);
+afirmar('sin pesos todos los periodos pesan lo mismo', igual.ok && igual.periodos.every(p => p.peso === null));
+const acI = run(`getAcumulado('gA')`).estudiantes.find(e => e.estudianteId === idEva);
+const conNotaI = acI.periodos.filter(p => p.efectiva !== null).map(p => p.efectiva);
+afirmar('acumulado con el mismo peso = promedio simple', acI.acumulado === Math.floor(conNotaI.reduce((s, x) => s + x, 0) / conNotaI.length * 10 + 1e-7) / 10, acI.acumulado);
+afirmar('la consulta coincide también sin pesos', C.run(`consultar('${codEva}')`).asignaturas[0].acumulado === acI.acumulado);
 
+// Bloqueo de la consulta: 30 códigos fallidos bloquean, y el bloqueo responde igual que un código inexistente
+for (let i = 0; i < 30; i++) C.run(`consultar('XXXXX${i % 10}')`);
+const trasBloqueo = C.run(`consultar('${codAna}')`);
+afirmar('con la consulta bloqueada, un código válido responde igual que uno inexistente', trasBloqueo.error === 'no_encontrado', trasBloqueo);
+afirmar('el bloqueo de la consulta queda en el Log', libros[libroId].hojas['Log'].datos.some(f => f[1] === 'consulta_bloqueada'));
 
 console.log(fallos ? `\n${fallos} prueba(s) fallaron` : '\nTodas las pruebas pasaron');
 process.exit(fallos ? 1 : 0);

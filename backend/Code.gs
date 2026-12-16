@@ -23,16 +23,16 @@
 const ZONA = 'America/Bogota';
 const PREFIJO_LIBRO = 'LIBRO_';
 const PREFIJO_ESQUEMA = 'ESQUEMA_';
-const VERSION_ESQUEMA = '5';   // súbelo si cambian las hojas o sus encabezados
+const VERSION_ESQUEMA = '6';   // súbelo si cambian las hojas o sus encabezados
 
 const HOJAS = {
   Grupos:       ['ID', 'Curso', 'Asignatura', 'Color', 'Activo'],
   Estudiantes:  ['ID', 'Curso', 'Nombre', 'Código', 'Activo'],
   Asistencia:   ['Curso', 'Fecha', 'EstudianteID', 'Estado'],          // Curso = ID del grupo
-  Notas:        ['Curso', 'Periodo', 'EstudianteID', 'Actividad', 'Valor'],
+  Notas:        ['Curso', 'Periodo', 'EstudianteID', 'Actividad', 'Valor', 'Calificada'],  // Calificada = fecha y hora de la última nota
   Categorias:   ['Curso', 'Periodo', 'Nombre', 'Peso'],
   Actividades:  ['Curso', 'Periodo', 'Categoria', 'Actividad'],
-  Periodos:     ['Periodo', 'Nombre', 'Desde', 'Hasta'],                 // del año: cantidad y fechas
+  Periodos:     ['Periodo', 'Nombre', 'Desde', 'Hasta', 'Peso'],         // del año: cantidad, fechas y peso (%) en el acumulado
   Matriculas:   ['EstudianteID', 'CursoAnterior', 'CursoNuevo', 'Fecha', 'Detalle'],  // cambios de curso
   Cierres:      ['Curso', 'Periodo', 'Fecha'],
   Config:       ['Clave', 'Valor'],                                    // datos para informes (colegio, docente…)                          // periodos cerrados por grupo (no se editan)
@@ -87,16 +87,30 @@ function crearLibroAnio_(anio) {
   return ss.getId();
 }
 
-// Crea las hojas que falten con sus encabezados. Idempotente.
+// Crea las hojas que falten con sus encabezados. Idempotente. Si una hoja que
+// ya existe tiene menos columnas que el diseño (p. ej. «Calificada» en Notas),
+// agrega los encabezados que faltan al final sin tocar los datos.
 function asegurarHojas_(ss) {
   Object.keys(HOJAS).forEach(function (nombre) {
     let sh = ss.getSheetByName(nombre);
     if (!sh) sh = ss.insertSheet(nombre);
+    const enc = HOJAS[nombre];
     if (sh.getLastRow() === 0) {
-      sh.getRange(1, 1, 1, HOJAS[nombre].length).setValues([HOJAS[nombre]]);
+      sh.getRange(1, 1, 1, enc.length).setValues([enc]);
       sh.setFrozenRows(1);
+      return;
+    }
+    const actual = sh.getRange(1, 1, 1, enc.length).getValues()[0];
+    for (let j = 0; j < enc.length; j++) {
+      if (actual[j] === '' || actual[j] == null) sh.getRange(1, j + 1).setValue(enc[j]);
     }
   });
+}
+
+// Fecha y hora de una calificación, como texto (Sheets la guarda como fecha).
+function fechaHora_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, ZONA, 'yyyy-MM-dd HH:mm');
+  return v == null ? '' : String(v);
 }
 
 // ═══ UTILIDADES ══════════════════════════════════════════════
@@ -538,7 +552,9 @@ function setCierre(grupo, periodo, cerrado) {
 // intermedios no se redondean; el resultado se trunca a un decimal.
 // La nota que cuenta es la de nivelación, si existe. Parágrafo 1 del Art. 28.5:
 // un periodo en Bajo (< 3.0) seguido de uno en Alto o Superior (>= 4.0) queda
-// en 3.0. El acumulado promedia los periodos con nota (igual peso) y se trunca.
+// en 3.0. El acumulado promedia los periodos con nota, cada uno con su peso
+// (hoja Periodos; sin pesos, todos iguales), y se trunca. Mientras falten
+// periodos, se reparte el peso entre los que ya tienen nota.
 function resumenGrupo_(grupoId, periodos, soloEstudiante) {
   const cats = filas_('Categorias').filter(function (f) { return same_(f[0], grupoId); });
   const acts = filas_('Actividades').filter(function (f) { return same_(f[0], grupoId); });
@@ -577,10 +593,20 @@ function resumenGrupo_(grupoId, periodos, soloEstudiante) {
       const v = filasP[i].efectiva, sig = filasP[i + 1].efectiva;
       if (v !== null && v < 3.0 && sig !== null && sig >= 4.0) { filasP[i].original = v; filasP[i].efectiva = 3.0; filasP[i].ajustada = true; }
     }
-    const con = filasP.filter(function (x) { return x.efectiva !== null; }).map(function (x) { return x.efectiva; });
-    res[id] = { periodos: filasP, acumulado: con.length ? unDecimal_(con.reduce(function (x, y) { return x + y; }, 0) / con.length) : null };
+    res[id] = { periodos: filasP, acumulado: acumuladoPonderado_(filasP, periodos) };
   });
   return res;
+}
+
+// Promedio de los periodos con nota, ponderado por el peso de cada periodo.
+function acumuladoPonderado_(filasP, periodos) {
+  let suma = 0, pesoTotal = 0;
+  filasP.forEach(function (x, k) {
+    if (x.efectiva === null) return;
+    const w = periodos[k] && periodos[k].peso ? periodos[k].peso : 1;
+    suma += x.efectiva * w; pesoTotal += w;
+  });
+  return pesoTotal > 0 ? unDecimal_(suma / pesoTotal) : null;
 }
 
 function periodosAnio_() {
@@ -630,11 +656,12 @@ function saveGrade(grupo, periodo, estudianteId, actividad, valor) {
     for (let i = 1; i < datos.length; i++) {
       if (same_(datos[i][0], grupo) && same_(datos[i][1], periodo) &&
           same_(datos[i][2], estudianteId) && same_(datos[i][3], actividad)) {
-        if (vDecimal === '') sh.deleteRow(i + 1); else sh.getRange(i + 1, 5).setValue(vDecimal);
+        if (vDecimal === '') sh.deleteRow(i + 1);
+        else if (String(datos[i][4]) !== String(vDecimal)) sh.getRange(i + 1, 5, 1, 2).setValues([[vDecimal, new Date()]]);
         return { ok: true };
       }
     }
-    if (vDecimal !== '') sh.appendRow([grupo, periodo, estudianteId, actividad, vDecimal]);
+    if (vDecimal !== '') sh.appendRow([grupo, periodo, estudianteId, actividad, vDecimal, new Date()]);
     return { ok: true };
   } finally { lock.releaseLock(); }
 }
@@ -649,10 +676,12 @@ const MAX_PERIODOS = 6;
 function leerPeriodos_(ss) {
   const sh = ss.getSheetByName('Periodos');
   if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues()
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues()
     .filter(function (f) { return f[0] !== '' && f[0] != null; })
     .map(function (f) {
-      return { periodo: String(f[0]), nombre: String(f[1] || ('Periodo ' + f[0])), desde: fechaTexto_(f[2]), hasta: fechaTexto_(f[3]) };
+      const peso = f[4] === '' || f[4] == null ? null : Number(f[4]);
+      return { periodo: String(f[0]), nombre: String(f[1] || ('Periodo ' + f[0])), desde: fechaTexto_(f[2]), hasta: fechaTexto_(f[3]),
+               peso: peso !== null && !isNaN(peso) && peso > 0 ? peso : null };
     })
     .sort(function (a, b) { return Number(a.periodo) - Number(b.periodo); });
 }
@@ -687,7 +716,7 @@ function periodosEfectivos_(periodos) {
     if (inicio && !fin && !hayEnCurso) { fin = '9999-12-31'; enCurso = true; hayEnCurso = true; }
     if (!fin) inicio = '';          // sin fin y no es el periodo en curso: todavía sin rango
     if (!inicio) fin = '';
-    res.push({ periodo: p.periodo, nombre: p.nombre, desde: p.desde, hasta: p.hasta, inicio: inicio, fin: fin, enCurso: enCurso });
+    res.push({ periodo: p.periodo, nombre: p.nombre, desde: p.desde, hasta: p.hasta, peso: p.peso || null, inicio: inicio, fin: fin, enCurso: enCurso });
     finAnterior = enCurso ? null : (fin || null);
   });
   return res;
@@ -723,7 +752,7 @@ function getPeriodos() {
     if (previos.length) {
       return {
         propuesta: true, desdeAnio: anterior,
-        periodos: previos.map(function (p) { return { periodo: p.periodo, nombre: p.nombre, desde: correrUnAnio_(p.desde), hasta: correrUnAnio_(p.hasta) }; })
+        periodos: previos.map(function (p) { return { periodo: p.periodo, nombre: p.nombre, desde: correrUnAnio_(p.desde), hasta: correrUnAnio_(p.hasta), peso: p.peso }; })
       };
     }
   }
@@ -733,8 +762,22 @@ function getPeriodos() {
 // Guarda los periodos del año: entre 1 y 6. Las fechas son opcionales: si
 // faltan, se usa el botón «Fin de periodo» (finPeriodo). Las que estén deben ir
 // en orden y sin cruzarse. No deja quitar un periodo que ya tenga notas.
+// Peso: si ningún periodo lo tiene, todos pesan lo mismo; si se usan, cada
+// periodo debe tener su porcentaje y entre todos sumar 100.
 function savePeriodos(lista) {
   if (!Array.isArray(lista) || !lista.length || lista.length > MAX_PERIODOS) return { error: 'periodos_cantidad' };
+  const pesos = lista.map(function (p) {
+    const v = p && p.peso !== '' && p.peso != null ? Number(String(p.peso).replace(',', '.')) : null;
+    return v;
+  });
+  const conPeso = pesos.filter(function (v) { return v !== null; });
+  if (conPeso.length) {
+    for (let i = 0; i < pesos.length; i++) {
+      if (pesos[i] === null || isNaN(pesos[i]) || pesos[i] <= 0 || pesos[i] > 100) return { error: 'periodo_peso_invalido', periodo: i + 1 };
+    }
+    const total = pesos.reduce(function (a, b) { return a + b; }, 0);
+    if (Math.abs(total - 100) > 0.05) return { error: 'pesos_suma_no_100', total: Math.round(total * 10) / 10 };
+  }
   const filas = [];
   let ultima = '';            // última fecha escrita (para revisar el orden)
   for (let i = 0; i < lista.length; i++) {
@@ -745,7 +788,7 @@ function savePeriodos(lista) {
     if (desde && ultima && desde <= ultima) return { error: 'periodos_cruzados', periodo: i + 1 };
     if (hasta && ultima && hasta <= ultima && !desde) return { error: 'periodos_cruzados', periodo: i + 1 };
     if (hasta) ultima = hasta; else if (desde) ultima = desde;
-    filas.push([String(i + 1), limpiarTexto_(p.nombre) || ('Periodo ' + (i + 1)), desde, hasta]);
+    filas.push([String(i + 1), limpiarTexto_(p.nombre) || ('Periodo ' + (i + 1)), desde, hasta, conPeso.length ? pesos[i] : '']);
   }
   const conNotas = {};
   filas_('Notas').forEach(function (f) { if (Number(f[1]) > filas.length) conNotas[String(f[1])] = true; });
@@ -755,10 +798,10 @@ function savePeriodos(lista) {
   lock.waitLock(30000);
   try {
     const sh = libro_().getSheetByName('Periodos');
-    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).clearContent();
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 5).clearContent();
     sh.getRange(2, 1, filas.length, 4).setNumberFormat('@');   // fechas como texto yyyy-MM-dd
-    sh.getRange(2, 1, filas.length, 4).setValues(filas);
-    registrar_('periodos_guardados', '', filas.length + ' periodos');
+    sh.getRange(2, 1, filas.length, 5).setValues(filas);
+    registrar_('periodos_guardados', '', filas.length + ' periodos' + (conPeso.length ? ' · pesos ' + pesos.join('/') : ' · mismo peso'));
     return { ok: true, periodos: leerPeriodos_(libro_()) };
   } finally { lock.releaseLock(); }
 }
@@ -865,19 +908,19 @@ function transferStudent(estudianteId, cursoDestino, fecha, movimientos) {
     const datos = hn.getDataRange().getValues();
     const borrar = [];
     movimientos.forEach(function (m) {
-      let valor = null;
+      let valor = null, calificada = '';
       for (let i = 1; i < datos.length; i++) {
         if (same_(datos[i][0], m.grupoOrigen) && same_(datos[i][1], m.periodo) &&
-            same_(datos[i][2], estudianteId) && same_(datos[i][3], m.actividad)) { valor = datos[i][4]; borrar.push(i); break; }
+            same_(datos[i][2], estudianteId) && same_(datos[i][3], m.actividad)) { valor = datos[i][4]; calificada = datos[i][5]; borrar.push(i); break; }
       }
       let escrita = false;
       for (let i = 1; i < datos.length; i++) {
         if (same_(datos[i][0], m.grupoDestino) && same_(datos[i][1], m.periodo) &&
             same_(datos[i][2], estudianteId) && same_(datos[i][3], m.actividadDestino)) {
-          hn.getRange(i + 1, 5).setValue(valor); datos[i][4] = valor; escrita = true; break;
+          hn.getRange(i + 1, 5, 1, 2).setValues([[valor, calificada]]); datos[i][4] = valor; escrita = true; break;
         }
       }
-      if (!escrita) hn.appendRow([m.grupoDestino, String(m.periodo), estudianteId, m.actividadDestino, valor]);
+      if (!escrita) hn.appendRow([m.grupoDestino, String(m.periodo), estudianteId, m.actividadDestino, valor, calificada]);
     });
     borrar.sort(function (a, b) { return b - a; }).forEach(function (i) { hn.deleteRow(i + 1); });
 
@@ -891,83 +934,12 @@ function transferStudent(estudianteId, cursoDestino, fecha, movimientos) {
   } finally { lock.releaseLock(); }
 }
 
-// ═══ PORTAL DE CONSULTA (estudiantes y acudientes) ═══════════
-// Público, sin contraseña: se entra con el código de 6 caracteres. Para que
-// nadie pueda probar códigos al azar: 30 consultas fallidas en 10 minutos
-// bloquean el portal 10 minutos, y "código inexistente" y "portal bloqueado"
-// responden lo mismo (PLAN_2027 §13.3). Solo devuelve datos del propio
-// estudiante, con el nombre abreviado. Los datos se leen en vivo del libro.
-const CONS_MAX_FALLOS = 30;
-const CONS_VENTANA_S = 600;
-const CONS_BLOQUEO_S = 600;
-const CODIGO_VALIDO = /^[2-9A-HJ-NP-Z]{6}$/;
-
-function nombreAbreviado_(nombre) {
-  const n = limpiarTexto_(nombre);
-  if (n.indexOf(',') >= 0) {                       // "APELLIDOS, Nombres"
-    const partes = n.split(',');
-    const ap = limpiarTexto_(partes[0]);
-    return limpiarTexto_(partes[1]) + (ap ? ' ' + ap.charAt(0).toUpperCase() + '.' : '');
-  }
-  const p = n.split(' ');
-  return p.length > 1 ? p[0] + ' ' + p[p.length - 1].charAt(0).toUpperCase() + '.' : n;
-}
+// ═══ CONSULTA DE ESTUDIANTES Y ACUDIENTES ════════════════════
+// No está en esta Web App: la hace otro proyecto de Apps Script
+// (backend/Consulta.gs), de solo lectura, que se inserta en Google Sites.
+// Así esta Web App y la app del docente solo responden con la contraseña.
 
 function unDecimal_(x) { return Math.floor(x * 10 + 1e-7) / 10; }
-
-function consultarCodigo(codigo) {
-  const cache = CacheService.getScriptCache();
-  const noEncontrado = { error: 'no_encontrado' };
-  if (cache.get('cons_bloqueo')) return noEncontrado;
-  const c = String(codigo || '').toUpperCase().replace(/[\s-]/g, '');
-  const est = CODIGO_VALIDO.test(c) ? filas_('Estudiantes').find(function (f) {
-    return String(f[3]).toUpperCase() === c && f[4] !== false && f[4] !== 'NO';
-  }) : null;
-  if (!est) {
-    const fallos = Number(cache.get('cons_fallos') || 0) + 1;
-    if (fallos >= CONS_MAX_FALLOS) {
-      cache.put('cons_bloqueo', '1', CONS_BLOQUEO_S);
-      cache.remove('cons_fallos');
-      registrar_('consulta_bloqueada', '', fallos + ' códigos fallidos en ' + (CONS_VENTANA_S / 60) + ' min');
-    } else {
-      cache.put('cons_fallos', String(fallos), CONS_VENTANA_S);
-    }
-    return noEncontrado;
-  }
-  const idEst = String(est[0]), cursoEst = String(est[1]);
-  const periodos = leerPeriodos_(libro_());
-  const listaPer = periodos.length ? periodos : ['1', '2', '3'].map(function (n) { return { periodo: n, nombre: 'Periodo ' + n, desde: '', hasta: '' }; });
-  const grupos = getGrupos().filter(function (g) { return same_(g.curso, cursoEst) && g.activo; });
-  const asis = filas_('Asistencia').filter(function (f) { return same_(f[2], idEst); });
-  const efectivos = periodosEfectivos_(listaPer);
-  const asignaturas = grupos.map(function (g) {
-    const r = resumenGrupo_(g.id, listaPer, idEst)[idEst];
-    const porPeriodo = r.periodos.map(function (pr, k) {
-      const per = efectivos[k];
-      const cuenta = { clases: 0, asistencias: 0, inasistencias: 0, retardos: 0, justificadas: 0, evasiones: 0 };
-      const conFechas = !!per.inicio;
-      asis.forEach(function (f) {
-        if (!same_(f[0], g.id)) return;
-        const fecha = fechaTexto_(f[1]);
-        if (conFechas ? (fecha < per.inicio || fecha > per.fin) : listaPer.length > 1) return;
-        cuenta.clases++;
-        const e = String(f[3]);
-        if (e === 'P') cuenta.asistencias++; else if (e === 'A') cuenta.inasistencias++;
-        else if (e === 'T') cuenta.retardos++; else if (e === 'J') cuenta.justificadas++; else if (e === 'E') cuenta.evasiones++;
-      });
-      return { periodo: pr.periodo, categorias: pr.categorias, definitiva: pr.efectiva, calculada: pr.calculada,
-               nivelado: pr.nivelacion !== null, ajustada: pr.ajustada,
-               asistencia: conFechas || listaPer.length === 1 ? cuenta : null };
-    });
-    return { asignatura: g.asignatura || 'Asignatura', periodos: porPeriodo, promedio: r.acumulado };
-  });
-  return {
-    ok: true,
-    estudiante: { nombre: nombreAbreviado_(est[2]), curso: cursoEst },
-    anio: anioActual_(), periodos: listaPer, asignaturas: asignaturas,
-    consultado: Utilities.formatDate(new Date(), ZONA, 'yyyy-MM-dd HH:mm')
-  };
-}
 
 // ═══ DATOS INSTITUCIONALES DEL AÑO ═══════════════════════════
 // Colegio, docente, área, ciudad y logo del colegio. Se guardan en el libro de
@@ -1106,11 +1078,7 @@ function doGet(e) {
 function doPost(e) {
   let body = {};
   try { body = JSON.parse(e.postData.contents || '{}'); } catch (err) { return responder_({ error: 'json' }); }
-  // Única acción pública: la consulta por código del estudiante (no usa la contraseña).
-  if (body.action === 'consultar') {
-    try { return responder_(consultarCodigo(body.codigo)); }
-    catch (err) { return responder_({ error: 'servidor' }); }
-  }
+  // Todas las acciones exigen la contraseña (la consulta de estudiantes es otro proyecto).
   const estado = autenticado_(body.pwd);
   if (estado !== 'ok') return responder_({ error: estado });
   try {

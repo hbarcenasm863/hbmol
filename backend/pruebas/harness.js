@@ -49,6 +49,7 @@ const context = {
     formatDate: (d, tz, fmt) => {
       const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
       if (fmt === 'yyyy') return '2027';   // año fijo de la prueba
+      if (fmt === 'yyyy-MM-dd HH:mm') return `${y}-${m}-${dd} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       return `${y}-${m}-${dd}`;
     },
     getUuid: () => require('crypto').randomUUID()
@@ -82,4 +83,26 @@ libros['plantilla'] = { hojas: {} };
 ['Config','Estudiantes','Asistencia','Notas','Pesos','Especiales','Log'].forEach(n => libros['plantilla'].hojas[n] = Hoja([]));
 props['PLANTILLA'] = 'plantilla';
 props['PASSWORD'] = 'clave-prueba';
-module.exports = { ctx: context, run: code => vm.runInContext(code, context), libros, props };
+// Segundo proyecto: backend/Consulta.gs (otro Apps Script, con sus propias
+// propiedades y caché) que lee el mismo libro. Busca el libro por nombre en Drive.
+function proyectoConsulta() {
+  const propsC = {};
+  const m = {};
+  const c = Object.assign({}, context, {
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => propsC[k] || null, setProperty: (k, v) => { propsC[k] = v; } }) },
+    CacheService: { getScriptCache: () => ({ get: k => (k in m ? m[k] : null), put: (k, v) => { m[k] = String(v); }, remove: k => { delete m[k]; } }) },
+    DriveApp: { getFilesByName(n) {
+      const ids = Object.keys(libros).filter(id => id === 'copia-' + n);
+      let k = 0;
+      return { hasNext: () => k < ids.length, next: () => { const id = ids[k++]; return { getId: () => id, isTrashed: () => false }; } };
+    } },
+    HtmlService: {
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+      createHtmlOutput(html) { const o = { html, titulo: '', xfo: '', setTitle(t) { o.titulo = t; return o; }, addMetaTag() { return o; }, setXFrameOptionsMode(x) { o.xfo = x; return o; } }; return o; }
+    }
+  });
+  vm.createContext(c);
+  vm.runInContext(fs.readFileSync(require('path').join(__dirname, '..', 'Consulta.gs'), 'utf8'), c);
+  return { run: code => vm.runInContext(code, c), props: propsC };
+}
+module.exports = { ctx: context, run: code => vm.runInContext(code, context), libros, props, proyectoConsulta };

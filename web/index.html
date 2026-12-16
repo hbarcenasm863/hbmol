@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>HBMol</title>
 <link rel="manifest" href="manifest.json">
@@ -33,8 +34,6 @@ button,input,select,textarea{font:inherit}
 .brand{display:flex;align-items:center;gap:10px}
 .brand img{width:38px;height:38px;border-radius:9px;flex:none}
 .login-logo{width:96px;height:96px;border-radius:22px;margin:0 auto 12px;display:block;box-shadow:0 6px 18px rgba(26,46,90,.3)}
-.login-consulta{display:block;margin-top:14px;font-size:.86rem;color:#0b7192;text-decoration:none}
-.login-consulta:hover{text-decoration:underline}
 .sec-t{font-size:.68rem;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;padding:12px 8px 6px}
 .cbtn,.mbtn{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:#e2e8f0;text-align:left;padding:9px 10px;border-radius:10px;cursor:pointer;min-height:40px}
 .cbtn:hover,.mbtn:hover{background:rgba(255,255,255,.07)}
@@ -160,7 +159,10 @@ th.niv{background:#f5f3ff;color:var(--vio)}
 #infDoc{overflow-x:auto}
 
 /* ── Periodos del año ── */
-.per-fila{display:grid;grid-template-columns:34px minmax(120px,1fr) 150px auto 150px;gap:8px;align-items:center;margin-bottom:6px}
+.per-fila{display:grid;grid-template-columns:34px minmax(120px,1fr) 150px auto 150px auto;gap:8px;align-items:center;margin-bottom:6px}
+.per-peso{display:flex;align-items:center;gap:4px}.per-peso input{width:70px;text-align:right}
+.per-pesos{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+.per-pesos .suma{font-weight:600}.per-pesos .suma.mal{color:var(--err,#b91c1c)}
 .per-fila b{color:var(--navy)}
 .per-estado{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:-2px 0 10px 42px}
 .aviso{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:10px;padding:8px 12px;font-size:.88rem;margin-bottom:10px}
@@ -196,7 +198,6 @@ th.niv{background:#f5f3ff;color:var(--vio)}
     <input type="password" id="pwd" placeholder="Contraseña" autocomplete="current-password">
     <button class="btn" style="width:100%" onclick="entrar()">Entrar</button>
     <div class="msg" id="msgLogin"></div>
-    <a class="login-consulta" href="consulta.html">¿Eres estudiante o acudiente? Consulta las notas con tu código →</a>
   </div>
 </section>
 
@@ -327,12 +328,16 @@ th.niv{background:#f5f3ff;color:var(--vio)}
         </div>
         <div class="card">
           <div class="row" style="justify-content:space-between;margin-bottom:6px">
-            <b>2. Periodos del año</b><span class="muted">Cuántos periodos tiene el año y sus fechas. Valen para todos los cursos.</span>
+            <b>2. Periodos del año</b><span class="muted">Cuántos periodos tiene el año, sus fechas y cuánto pesa cada uno. Valen para todos los cursos.</span>
           </div>
           <div id="avisoPeriodos"></div>
           <div class="row" style="margin-bottom:8px">
             <label class="muted" for="cantPeriodos">Número de periodos</label>
             <select id="cantPeriodos" onchange="cambiarCantPeriodos(this.value)"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+          </div>
+          <div class="per-pesos">
+            <label><input type="checkbox" id="mismoPeso" onchange="cambiarMismoPeso(this.checked)"> Todos los periodos pesan lo mismo en el acumulado</label>
+            <span class="muted suma" id="sumaPesos"></span>
           </div>
           <div id="editorPeriodos"></div>
           <div class="row" style="margin-top:6px"><button class="btn" onclick="guardarPeriodos()">Guardar periodos</button></div>
@@ -576,6 +581,7 @@ function fechaCorta(iso) {
 function rangoTexto(p) { return p.desde && p.hasta ? fechaCorta(p.desde) + ' – ' + fechaCorta(p.hasta) : 'Sin fechas'; }
 
 let edPeriodos = [];
+let edMismoPeso = true;     // sin porcentajes: todos los periodos pesan lo mismo
 const ERR_PER = {
   periodos_cantidad: 'El año debe tener entre 1 y 6 periodos',
   periodo_fecha_invalida: 'Revisa las fechas del periodo {n}',
@@ -583,11 +589,15 @@ const ERR_PER = {
   periodo_no_existe: 'Ese periodo no existe',
   periodo_fechas_invertidas: 'En el periodo {n} la fecha de inicio es posterior a la de fin',
   periodos_cruzados: 'El periodo {n} empieza antes de que termine el anterior',
-  periodo_con_notas: 'No se puede quitar el periodo {p}: ya tiene notas'
+  periodo_con_notas: 'No se puede quitar el periodo {p}: ya tiene notas',
+  periodo_peso_invalido: 'Escribe el porcentaje del periodo {n} (entre 1 y 100)',
+  pesos_suma_no_100: 'Los porcentajes de los periodos deben sumar 100 (ahora suman {t})'
 };
 function msgPeriodos(t, err) { const m = document.getElementById('msgPeriodos'); m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
 function abrirEditorPeriodos() {
-  edPeriodos = periodos.map(p => ({nombre: p.nombre, desde: p.desde, hasta: p.hasta}));
+  edPeriodos = periodos.map(p => ({nombre: p.nombre, desde: p.desde, hasta: p.hasta, peso: p.peso || ''}));
+  edMismoPeso = !edPeriodos.some(p => p.peso);
+  document.getElementById('mismoPeso').checked = edMismoPeso;
   document.getElementById('cantPeriodos').value = String(edPeriodos.length);
   document.getElementById('avisoPeriodos').innerHTML = periodosPropuesta
     ? `<div class="aviso">${periodosDesdeAnio
@@ -614,10 +624,26 @@ function pintarEditorPeriodos() {
       <input type="date" value="${p.desde}" aria-label="Inicio del periodo ${k + 1}" oninput="edPeriodos[${k}].desde=this.value">
       <span class="muted sep">a</span>
       <input type="date" value="${p.hasta}" aria-label="Fin del periodo ${k + 1}" oninput="edPeriodos[${k}].hasta=this.value">
+      ${edMismoPeso ? `<span class="muted">${pesoIgual()}%</span>` : `<span class="per-peso"><input type="number" min="1" max="100" step="0.1" inputmode="decimal" value="${p.peso}" aria-label="Porcentaje del periodo ${k + 1}" oninput="edPeriodos[${k}].peso=this.value;mostrarSumaPesos()">%</span>`}
     </div>
     <div class="per-estado"><span class="muted">${escapar(estadoPeriodo(k))}</span>
       ${puedeFin ? `<button class="btn sec" onclick="finDePeriodo('${k + 1}')">🏁 Fin de ${escapar(p.nombre || 'periodo ' + (k + 1))} (hoy)</button>` : ''}</div>`;
-  }).join('') + '<p class="muted" style="margin:4px 0 0">Las fechas son opcionales. Si no las tienes, deja el periodo en curso y, el día que termine, toca «🏁 Fin de periodo»: hoy queda como su último día y el siguiente empieza mañana. Así se cuenta la asistencia de cada periodo.</p>';
+  }).join('') + '<p class="muted" style="margin:4px 0 0">El acumulado promedia los periodos con nota según su porcentaje; mientras falten periodos, el peso se reparte entre los que ya tienen nota. Las fechas son opcionales. Si no las tienes, deja el periodo en curso y, el día que termine, toca «🏁 Fin de periodo»: hoy queda como su último día y el siguiente empieza mañana. Así se cuenta la asistencia de cada periodo.</p>';
+  mostrarSumaPesos();
+}
+function pesoIgual() { return Math.floor(1000 / (edPeriodos.length || 1)) / 10; }
+function mostrarSumaPesos() {
+  const el = document.getElementById('sumaPesos');
+  if (edMismoPeso) { el.textContent = ''; el.classList.remove('mal'); return; }
+  const t = edPeriodos.reduce((s, p) => s + (Number(String(p.peso).replace(',', '.')) || 0), 0);
+  el.textContent = 'Suman ' + (Math.round(t * 10) / 10) + '%' + (Math.abs(t - 100) > 0.05 ? ' · deben sumar 100%' : ' ✓');
+  el.classList.toggle('mal', Math.abs(t - 100) > 0.05);
+}
+function cambiarMismoPeso(si) {
+  edMismoPeso = si;
+  if (si) edPeriodos.forEach(p => { p.peso = ''; });
+  else edPeriodos.forEach(p => { if (!p.peso) p.peso = pesoIgual(); });
+  pintarEditorPeriodos();
 }
 async function finDePeriodo(n) {
   const nombre = nombrePeriodo(n);
@@ -634,17 +660,17 @@ async function finDePeriodo(n) {
 }
 function cambiarCantPeriodos(n) {
   n = Number(n);
-  while (edPeriodos.length < n) edPeriodos.push({nombre: 'Periodo ' + (edPeriodos.length + 1), desde: '', hasta: ''});
+  while (edPeriodos.length < n) edPeriodos.push({nombre: 'Periodo ' + (edPeriodos.length + 1), desde: '', hasta: '', peso: ''});
   edPeriodos.length = n;
   pintarEditorPeriodos();
 }
 async function guardarPeriodos() {
   estadoGuardado('guardando', 'Guardando…');
   try {
-    const r = await post({action:'savePeriodos', periodos: edPeriodos});
+    const r = await post({action:'savePeriodos', periodos: edPeriodos.map(p => Object.assign({}, p, {peso: edMismoPeso ? '' : p.peso}))});
     if (r.error) {
       estadoGuardado('err', 'No se guardó');
-      return msgPeriodos((ERR_PER[r.error] || 'No se guardaron los periodos').replace('{n}', r.periodo || '').replace('{p}', (r.periodos || []).join(', ')), true);
+      return msgPeriodos((ERR_PER[r.error] || 'No se guardaron los periodos').replace('{n}', r.periodo || '').replace('{p}', (r.periodos || []).join(', ')).replace('{t}', r.total != null ? r.total + '%' : ''), true);
     }
     estadoGuardado('ok', 'Guardado ✓');
   } catch (e) {
@@ -1120,7 +1146,7 @@ function renderAcumulado() {
   const porId = {};
   (acumulado.estudiantes || []).forEach(x => porId[x.estudianteId] = x);
   const act = ordenar(activos());
-  const cab = acumulado.periodos.map(p => `<th colspan="2">${escapar(p.nombre)}</th>`).join('');
+  const cab = acumulado.periodos.map(p => `<th colspan="2">${escapar(p.nombre)}${p.peso ? ' · ' + p.peso + '%' : ''}</th>`).join('');
   const sub = acumulado.periodos.map(() => '<th class="sub">Real</th><th class="sub">Nivelada</th>').join('');
   let deben = 0;
   const filas = act.map(e => {
@@ -1140,7 +1166,7 @@ function renderAcumulado() {
   }).join('');
   cont.innerHTML = `<div class="stats"><div class="stat"><b class="err">${deben}</b><span>Deben sustentar</span></div></div>
     <div class="tabla-wrap"><table class="ac-tabla"><thead><tr><th class="sticky" rowspan="2">Estudiante</th>${cab}<th rowspan="2">Acumulado</th><th rowspan="2">Estado</th></tr><tr>${sub}</tr></thead><tbody>${filas}</tbody></table></div>
-    <p class="muted">Real = nota calculada del periodo. Nivelada: <sup>N</sup> nota de la nivelación, que es la que cuenta; <sup>*</sup> sube a 3.0 porque a un periodo en Bajo le siguió uno en Alto o Superior (parágrafo 1 del Art. 28.5). El acumulado promedia los periodos con nota y se trunca a un decimal; menos de 3.0 debe presentar sustentación (Art. 28.15).</p>`;
+    <p class="muted">Real = nota calculada del periodo. Nivelada: <sup>N</sup> nota de la nivelación, que es la que cuenta; <sup>*</sup> sube a 3.0 porque a un periodo en Bajo le siguió uno en Alto o Superior (parágrafo 1 del Art. 28.5). El acumulado promedia los periodos con nota${acumulado.periodos.some(p => p.peso) ? ' según el porcentaje de cada periodo' : ' (todos con el mismo peso)'} y se trunca a un decimal; menos de 3.0 debe presentar sustentación (Art. 28.15).</p>`;
 }
 
 /* ── Cálculo (como planificadoruniversaldocente) ── */
